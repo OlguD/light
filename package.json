@@ -1,0 +1,151 @@
+{
+  "name": "hafif",
+  "productName": "Hafif",
+  "version": "0.1.0",
+  "description": "Hafif, hızlı ve sade bir masaüstü tarayıcı",
+  "main": "dist/main.js",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "start": "tsc && electron .",
+    "dist": "tsc && electron-builder",
+    "release": "tsc && electron-builder --publish always"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "electron-chrome-extensions": "^4.10.0",
+    "electron-chrome-web-store": "^0.13.0",
+    "electron-updater": "^6.8.11",
+    "openpgp": "^6.3.3"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.9.0"
+  },
+  "author": {
+    "name": "OlguD",
+    "email": "olgud@users.noreply.github.com"
+  },
+  "homepage": "https://olgud.github.io/light/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/OlguD/light.git"
+  },
+  "build": {
+    "appId": "io.github.olgud.hafif",
+    "productName": "Hafif",
+    "copyright": "© 2026 OlguD",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "ui/**/*",
+      "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "Web sayfası",
+        "schemes": [
+          "http",
+          "https"
+        ]
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "html",
+          "htm"
+        ],
+        "name": "HTML belgesi",
+        "role": "Viewer"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "OlguD",
+        "repo": "light",
+        "releaseType": "release"
+      }
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "Hafif-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Siteler kamera istediğinde",
+        "NSMicrophoneUsageDescription": "Siteler mikrofon istediğinde"
+      }
+    },
+    "dmg": {
+      "title": "Hafif"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Hafif-Setup-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Hafif"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Network;WebBrowser",
+      "maintainer": "OlguD <olgud@users.noreply.github.com>",
+      "executableName": "hafif",
+      "artifactName": "Hafif-linux-${arch}.${ext}",
+      "mimeTypes": [
+        "x-scheme-handler/http",
+        "x-scheme-handler/https",
+        "text/html"
+      ],
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "Hafif"
+        }
+      },
+      "syncDesktopName": true
+    }
+  },
+  "desktopName": "hafif.desktop"
+}

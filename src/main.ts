@@ -1,0 +1,421 @@
+// Giriş noktası: oturumları, eklentileri, Kalkan'ı, menüyü ve pencereleri bağlar.
+
+import { app, dialog, ipcMain, IpcMainEvent, IpcMainInvokeEvent, shell } from 'electron'
+import { pathToFileURL } from 'node:url'
+import { removeBookmark, searchBookmarks, toggleBookmark } from './bookmarks'
+import { findBrowsers, importFrom } from './importer'
+import {
+  accountsFor,
+  compare,
+  copyPassword,
+  credentialFor,
+  exportCsv,
+  importCsv,
+  listLogins,
+  originOf,
+  removeLogin,
+  revealPassword,
+  saveLogin,
+  vaultAvailable,
+} from './passwords'
+import { enableKalkan, onBlockedChange, setKalkanEnabled, startKalkan, toggleKalkanForSite } from './adblock'
+import { setupExtensions } from './extensions'
+import { suggest } from './history'
+import { buildMenu } from './menu'
+import { loadSession, saveSession, SavedWindow } from './restore'
+import { createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
+import { getSettings, Layout, saveSettings } from './settings'
+import { resetDefaultBrowserCache, TabHooks, Win } from './tabs'
+import { checkForUpdates, onUpdateChange, startUpdates } from './updater'
+import { newIdentity, onTorChange, setExitCountry, startTor, stopTor } from './tor'
+import { checkVpn, forgetVpnSession, onVpnChange, registerVpnSession, setVpn, startVpn, vpnState } from './vpn'
+
+const windows: Win[] = []
+let hooks: TabHooks | null = null
+let restoring = true // açılışta oturum geri gelene kadar kaydetme
+
+function focused(): Win | undefined {
+  return windows.find((w) => w.window.isFocused()) ?? windows[windows.length - 1]
+}
+
+const normalWindows = () => windows.filter((w) => !w.incognito)
+const persist = () => {
+  if (!restoring && normalWindows().length) saveSession(() => normalWindows().map((w) => w.snapshot()))
+}
+
+const torWindows = () => windows.filter((w) => w.tor)
+
+// Tor penceresinin oturumunu tor sürecinin SOCKS portuna bağlar.
+async function connectTor(win: Win) {
+  try {
+    const port = await startTor()
+    if (win.window.isDestroyed()) return
+    await win.ses.setProxy({ mode: 'fixed_servers', proxyRules: `socks5://127.0.0.1:${port}` })
+    await win.ses.closeAllConnections()
+    win.torConnected()
+  } catch {}
+}
+
+function createWindow(opts: { incognito?: boolean; tor?: boolean; url?: string; saved?: SavedWindow } = {}): Win {
+  const tor = opts.tor ?? false
+  const incognito = tor || (opts.incognito ?? false)
+  const ses = tor ? createTorSession() : incognito ? createIncognitoSession() : normalSession()
+  if (incognito) enableKalkan(ses)
+  if (incognito && !tor) registerVpnSession(ses)
+  const win = new Win(ses, incognito, incognito ? null : hooks, incognito ? undefined : persist, opts.saved?.bounds, tor)
+  if (tor) connectTor(win)
+  windows.push(win)
+
+  win.window.on('close', () => {
+    // Son normal pencere kapanıyorsa oturumu olduğu gibi bırak (bir dahaki açılışta geri gelsin).
+    if (!incognito && normalWindows().length === 1) {
+      saveSession(() => [win.snapshot()], true)
+      restoring = true
+    }
+  })
+  win.window.on('closed', () => {
+    windows.splice(windows.indexOf(win), 1)
+    if (incognito) {
+      forgetVpnSession(ses)
+      wipeSession(ses)
+    }
+    if (tor && torWindows().length === 0) stopTor() // son Tor penceresi kapandı
+    else if (normalWindows().length) restoring = false
+  })
+
+  if (opts.saved) win.restore(opts.saved)
+  else {
+    win.createTab(opts.url)
+    if (!incognito) restoring = false
+  }
+  return win
+}
+
+function setLayout(layout?: Layout) {
+  const next = layout ?? (getSettings().layout === 'top' ? 'side' : 'top')
+  saveSettings({ layout: next })
+  windows.forEach((w) => w.setLayout(next))
+}
+
+function runTool(w: Win, name: ToolName, arg?: string | number) {
+  switch (name) {
+    case 'env': return w.switchEnv(Number(arg))
+    case 'clear-site': return w.clearSite()
+    case 'device': return w.setDevice(arg as DeviceMode)
+    case 'split': return w.toggleSplit()
+    case 'shot-visible': return w.screenshot(false)
+    case 'shot-full': return w.screenshot(true)
+    case 'devtools': return w.toggleDevTools()
+    case 'incognito': return createWindow({ incognito: true })
+    case 'layout': return setLayout()
+    case 'reopen': return w.reopenClosed()
+    case 'dev-mode':
+      saveSettings({ devMode: arg === 'on' })
+      return windows.forEach((x) => x.sendState())
+    case 'sleep':
+      saveSettings({ sleepMinutes: Number(arg) })
+      return windows.forEach((x) => x.sendState())
+    case 'kalkan-power':
+      setKalkanEnabled(arg === 'on')
+      windows.forEach((x) => x.sendState())
+      return w.activeContents?.reload()
+    case 'vpn-power': return setVpn({ enabled: arg === 'on' })
+    case 'vpn-provider': return setVpn({ provider: arg === 'custom' ? 'custom' : 'warp' })
+    case 'vpn-custom': return setVpn({ custom: String(arg ?? '') })
+    case 'vpn-check': return checkVpn()
+    case 'tor-window': return createWindow({ tor: true })
+    case 'tor-retry': return torWindows().forEach(connectTor)
+    case 'tor-newnym':
+      if (!w.tor) return
+      // Yeni kimlik: yeni devre + bu penceredeki tüm çerezler ve depolama silinir
+      return newIdentity().then(async () => {
+        await w.ses.clearStorageData()
+        await w.ses.closeAllConnections()
+        w.activeContents?.reload()
+        w.toast('Yeni kimlik: yeni devre kuruldu, çerezler silindi')
+      })
+    case 'tor-exit':
+      return setExitCountry(String(arg ?? '')).then(async () => {
+        await w.ses.closeAllConnections()
+        w.activeContents?.reload()
+      })
+    case 'bookmark': {
+      const wc = w.activeContents
+      if (!wc || w.tor) return
+      const added = toggleBookmark(wc.getURL(), wc.getTitle())
+      w.toast(added ? 'Yer imlerine eklendi' : 'Yer iminden çıkarıldı')
+      return windows.forEach((x) => x.sendState())
+    }
+    case 'print':
+      return w.activeContents?.print()
+    case 'default-browser':
+      return makeDefaultBrowser(w)
+    case 'update':
+      return checkForUpdates()
+    case 'kalkan-site': {
+      const wc = w.activeContents
+      if (!wc) return
+      toggleKalkanForSite(wc.getURL())
+      return wc.reload()
+    }
+  }
+}
+
+// Arayüzden gelen mesajlar: hangi pencereden geldiyse o pencereye uygulanır.
+const winOf = (e: IpcMainEvent | IpcMainInvokeEvent) => windows.find((w) => w.window.webContents === e.sender)
+function fromUI(fn: (win: Win, ...args: any[]) => void) {
+  return (e: IpcMainEvent, ...args: any[]) => {
+    const win = winOf(e)
+    if (win) fn(win, ...args)
+  }
+}
+
+ipcMain.on('tab:new', fromUI((w, url?: string) => w.createTab(url)))
+ipcMain.on('tab:close', fromUI((w, id: number) => w.closeTab(id)))
+ipcMain.on('tab:select', fromUI((w, id: number) => w.selectTab(id)))
+ipcMain.on('tab:menu', fromUI((w, id: number) => w.tabMenu(id)))
+ipcMain.on('tab:pin', fromUI((w, id: number) => w.togglePin(id)))
+ipcMain.on('tab:sleep', fromUI((w, id: number) => w.sleepTab(id)))
+ipcMain.on('navigate', fromUI((w, input: string) => w.navigate(input)))
+ipcMain.on('nav', fromUI((w, action: string) => {
+  const wc = w.activeContents
+  if (!wc) return
+  if (action === 'back') wc.navigationHistory.goBack()
+  if (action === 'forward') wc.navigationHistory.goForward()
+  if (action === 'reload') wc.reload()
+  if (action === 'stop') wc.stop()
+}))
+ipcMain.on('find', fromUI((w, text: string, forward: boolean, next: boolean) => w.find(text, forward, next)))
+ipcMain.on('find:stop', fromUI((w) => w.stopFind()))
+ipcMain.handle('overlay:open', (e) => winOf(e)?.openOverlay() ?? [])
+ipcMain.on('overlay:close', fromUI((w) => w.closeOverlay()))
+ipcMain.on('tool', fromUI((w, name: ToolName, arg?: string | number) => runTool(w, name, arg)))
+ipcMain.on('toast:action', fromUI((w, id: string) => w.runToastAction(id)))
+ipcMain.handle('history:suggest', (e, text: string) => (winOf(e)?.incognito ? [] : suggest(text)))
+ipcMain.handle('env:get', () => getSettings().environments)
+
+// ---------- Yer imleri ----------
+ipcMain.handle('bookmarks:search', (e, text: string) => (winOf(e)?.tor ? [] : searchBookmarks(text)))
+ipcMain.on('bookmarks:remove', (_e, url: string) => {
+  removeBookmark(url)
+  windows.forEach((w) => w.sendState())
+})
+
+// ---------- Şifreler ----------
+// Sayfa betiğinden: istek hangi çerçeveden geldiyse o sitenin kayıtları
+const frameOrigin = (e: IpcMainEvent | IpcMainInvokeEvent) => (e.senderFrame ? originOf(e.senderFrame.url) : '')
+const pageWindow = (e: IpcMainEvent | IpcMainInvokeEvent) => windows.find((w) => w.owns(e.sender.id))
+
+ipcMain.handle('pw:accounts', (e) => {
+  const w = pageWindow(e)
+  if (!w || w.tor || !vaultAvailable()) return []
+  return accountsFor(frameOrigin(e))
+})
+ipcMain.handle('pw:fill', (e, id: string) => {
+  const w = pageWindow(e)
+  if (!w || w.tor) return null
+  return credentialFor(id, frameOrigin(e))
+})
+ipcMain.on('pw:offer', (e, data: { username: string; password: string }) => {
+  const w = pageWindow(e)
+  const origin = frameOrigin(e)
+  if (!w || w.incognito || !origin || !vaultAvailable() || typeof data?.password !== 'string') return
+  const kind = compare(origin, data.username, data.password)
+  if (kind === 'same') return
+  const host = origin.replace(/^https?:\/\//, '')
+  w.toast(
+    kind === 'new' ? `${host} için şifre kaydedilsin mi?` : `${host} için şifre güncellensin mi?`,
+    { label: kind === 'new' ? 'Kaydet' : 'Güncelle', run: () => saveLogin(origin, data.username, data.password) },
+    12_000,
+  )
+})
+
+// Şifreler paneli (sadece arayüz penceresinden)
+ipcMain.handle('pw:list', (e) => (winOf(e) ? { available: vaultAvailable(), items: listLogins() } : null))
+ipcMain.handle('pw:action', async (e, action: string, id?: string) => {
+  const w = winOf(e)
+  if (!w) return null
+  if (action === 'reveal' && id) return revealPassword(id)
+  if (action === 'copy' && id) return copyPassword(id)
+  if (action === 'remove' && id) return removeLogin(id), true
+  if (action === 'import') {
+    const r = await dialog.showOpenDialog(w.window, { title: 'Şifre dosyasını seç (CSV)', filters: [{ name: 'CSV', extensions: ['csv'] }], properties: ['openFile'] })
+    if (r.canceled || !r.filePaths[0]) return null
+    try {
+      const n = importCsv(r.filePaths[0])
+      w.toast(`${n} şifre aktarıldı. CSV dosyası düz metindir; işin bitince silmeni öneririm.`, undefined, 9000)
+      return true
+    } catch (err) {
+      w.toast((err as Error).message)
+      return false
+    }
+  }
+  if (action === 'export') {
+    const ok = await dialog.showMessageBox(w.window, {
+      type: 'warning',
+      buttons: ['Vazgeç', 'Dışa aktar'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'Şifreler şifresiz bir CSV dosyasına yazılacak',
+      detail: 'Dosyaya erişen herkes şifrelerini görebilir. Başka bir şifre yöneticisine aktardıktan sonra dosyayı sil.',
+    })
+    if (ok.response !== 1) return null
+    const r = await dialog.showSaveDialog(w.window, { defaultPath: 'hafif-sifreler.csv' })
+    if (r.canceled || !r.filePath) return null
+    exportCsv(r.filePath)
+    return true
+  }
+  return null
+})
+
+// ---------- Başka tarayıcıdan aktarma ----------
+ipcMain.handle('import:sources', () => findBrowsers().map((b) => b.name))
+ipcMain.handle('import:run', (_e, name: string) => {
+  const profile = findBrowsers().find((b) => b.name === name)
+  return profile ? importFrom(profile) : null
+})
+ipcMain.on('env:save', (_e, groups: EnvGroupData[]) => {
+  saveSettings({ environments: groups })
+  windows.forEach((w) => w.sendState())
+})
+
+// Kalkan bir şey engelleyince sayaç güncellensin (pencere başına en fazla 4 kez/sn).
+const pending = new Set<Win>()
+onBlockedChange((wcId) => {
+  const win = windows.find((w) => w.owns(wcId))
+  if (!win || pending.has(win)) return
+  pending.add(win)
+  setTimeout(() => {
+    pending.delete(win)
+    if (!win.window.isDestroyed()) win.sendState()
+  }, 250)
+})
+
+// ---------- Varsayılan tarayıcı: dışarıdan gelen bağlantılar ----------
+
+// Tek Hafif çalışsın; ikinci açılışın adresi var olan pencerede açılır.
+if (!app.requestSingleInstanceLock()) app.quit()
+
+const pendingLinks: string[] = []
+function openExternalLink(url: string) {
+  if (!/^(https?|file):/i.test(url)) return
+  if (!app.isReady() || !hooks) return void pendingLinks.push(url)
+  const w = focused() ?? createWindow()
+  w.createTab(url)
+  w.window.show()
+  w.window.focus()
+}
+const linkIn = (argv: string[]) => argv.slice(1).find((a) => /^(https?|file):\/\//i.test(a))
+
+app.on('second-instance', (_e, argv) => {
+  const url = linkIn(argv)
+  if (url) openExternalLink(url)
+  else focused()?.window.focus()
+})
+// macOS bağlantıları ve .html dosyaları bu olaylarla gelir (uygulama açılmadan önce de)
+app.on('open-url', (e, url) => {
+  e.preventDefault()
+  openExternalLink(url)
+})
+app.on('open-file', (e, file) => {
+  e.preventDefault()
+  openExternalLink(pathToFileURL(file).href)
+})
+
+export function isDefaultBrowser() {
+  return app.isDefaultProtocolClient('https') && app.isDefaultProtocolClient('http')
+}
+
+function makeDefaultBrowser(w: Win) {
+  if (!app.isPackaged) return w.toast('Varsayılan tarayıcı, Hafif kurulum paketinden açıldığında ayarlanabilir')
+  app.setAsDefaultProtocolClient('http')
+  app.setAsDefaultProtocolClient('https')
+  // Windows 10+ uygulamanın kendini varsayılan yapmasına izin vermez; ayarlar sayfası açılır
+  if (process.platform === 'win32') {
+    shell.openExternal('ms-settings:defaultapps')
+    return w.toast('Windows ayarlarında Web tarayıcısı olarak Hafif\'i seç', undefined, 9000)
+  }
+  setTimeout(() => {
+    resetDefaultBrowserCache()
+    w.toast(isDefaultBrowser() ? 'Hafif artık varsayılan tarayıcın' : 'Sistem onayını bekliyor')
+    windows.forEach((x) => x.sendState())
+  }, 1500)
+}
+
+app.whenReady().then(async () => {
+  const ses = normalSession()
+  enableKalkan(ses)
+  await registerVpnSession(ses)
+  onTorChange(() =>
+    torWindows().forEach((w) => {
+      w.sendState()
+      w.pushTor()
+    }),
+  )
+  let lastVpn = vpnState().status
+  const names = new Intl.DisplayNames(['tr'], { type: 'region' })
+  onVpnChange(() => {
+    const v = vpnState()
+    if (v.status !== lastVpn) {
+      if (v.status === 'on' && lastVpn !== 'on') focused()?.toast(`VPN açık · ${v.country ? names.of(v.country) : 'bağlandı'} üzerinden`)
+      if (v.status === 'error' && lastVpn === 'on') focused()?.toast('VPN bağlantısı koptu, sayfalar tünel dönene kadar bekliyor')
+      lastVpn = v.status
+    }
+    windows.forEach((w) => w.sendState())
+  })
+  startVpn()
+  startKalkan().then(() => windows.forEach((w) => w.sendState()))
+
+  hooks = await setupExtensions(ses, {
+    all: () => windows,
+    focused,
+    create: (url) => createWindow({ url }),
+  })
+
+  const rebuildMenu = () =>
+    buildMenu({
+      focused,
+      newWindow: (incognito) => createWindow({ incognito }),
+      newTorWindow: () => createWindow({ tor: true }),
+      newTab: (url) => {
+        const w = focused()
+        if (!w) return createWindow({ url })
+        if (url) w.createTab(url)
+        else w.command({ type: 'palette', text: '', newTab: true })
+      },
+      tool: (name, arg) => {
+        const w = focused()
+        if (w) runTool(w, name, arg)
+      },
+      normalSession: ses,
+    })
+  rebuildMenu()
+  ses.extensions.on('extension-loaded', rebuildMenu)
+  ses.extensions.on('extension-unloaded', rebuildMenu)
+
+  // Önceki oturumu geri getir; komut satırından adres geldiyse onu da aç.
+  const url = linkIn(process.argv)
+  const saved = loadSession()
+  if (saved.length) {
+    saved.forEach((s) => createWindow({ saved: s }))
+    if (url) windows[0].createTab(url)
+  } else {
+    createWindow({ url })
+  }
+  restoring = false
+  pendingLinks.splice(0).forEach(openExternalLink)
+
+  onUpdateChange(() => windows.forEach((w) => w.sendState()))
+  startUpdates((text, action) => {
+    const w = focused()
+    w?.toast(text, action, action ? 15_000 : 4500)
+  })
+})
+
+app.on('activate', () => {
+  if (app.isReady() && windows.length === 0) createWindow()
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

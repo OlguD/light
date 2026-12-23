@@ -1,0 +1,53 @@
+// Arayüz sayfasına (ui/index.html) güvenli bir "browser" nesnesi açar.
+
+import { contextBridge, ipcRenderer } from 'electron'
+import { injectBrowserAction } from 'electron-chrome-extensions/browser-action'
+
+const incognito = process.argv.includes('--incognito')
+
+// <browser-action-list> elementini tanımlar (eklenti butonları).
+if (!incognito) injectBrowserAction()
+
+const api: BrowserAPI = {
+  incognito,
+  tor: process.argv.includes('--tor'),
+  platform: process.platform,
+  newTab: (url) => ipcRenderer.send('tab:new', url),
+  closeTab: (id) => ipcRenderer.send('tab:close', id),
+  selectTab: (id) => ipcRenderer.send('tab:select', id),
+  navigate: (input) => ipcRenderer.send('navigate', input),
+  back: () => ipcRenderer.send('nav', 'back'),
+  forward: () => ipcRenderer.send('nav', 'forward'),
+  reload: () => ipcRenderer.send('nav', 'reload'),
+  stop: () => ipcRenderer.send('nav', 'stop'),
+  openOverlay: () => ipcRenderer.invoke('overlay:open'),
+  closeOverlay: () => ipcRenderer.send('overlay:close'),
+  tool: (name, arg) => ipcRenderer.send('tool', name, arg),
+  getEnvironments: () => ipcRenderer.invoke('env:get'),
+  saveEnvironments: (groups) => ipcRenderer.send('env:save', groups),
+  toastAction: (id) => ipcRenderer.send('toast:action', id),
+  suggest: (text) => ipcRenderer.invoke('history:suggest', text),
+  bookmarks: (text) => ipcRenderer.invoke('bookmarks:search', text),
+  removeBookmark: (url) => ipcRenderer.send('bookmarks:remove', url),
+  passwords: () => ipcRenderer.invoke('pw:list'),
+  passwordAction: (action, id) => ipcRenderer.invoke('pw:action', action, id),
+  importSources: () => ipcRenderer.invoke('import:sources'),
+  importFrom: (name) => ipcRenderer.invoke('import:run', name),
+  tabMenu: (id) => ipcRenderer.send('tab:menu', id),
+  find: (text, forward, findNext) => ipcRenderer.send('find', text, forward, findNext),
+  stopFind: () => ipcRenderer.send('find:stop'),
+  onFindResult: (cb) => {
+    ipcRenderer.on('find-result', (_e, active: number, matches: number) => cb(active, matches))
+  },
+  onState: (cb) => {
+    ipcRenderer.on('state', (_e, state: UIState) => cb(state))
+  },
+  onCommand: (cb) => {
+    ipcRenderer.on('command', (_e, cmd: UICommand) => cb(cmd))
+  },
+  onToast: (cb) => {
+    ipcRenderer.on('toast', (_e, text: string, action?: { id: string; label: string }, duration?: number) => cb(text, action, duration))
+  },
+}
+
+contextBridge.exposeInMainWorld('browser', api)

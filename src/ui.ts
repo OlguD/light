@@ -1,0 +1,1300 @@
+// Arayüz: cam kabuk, sekmeler, komut paneli ve araçlar.
+// Durum ana süreçten gelir; burada sadece çizilir ve kullanıcı olayları iletilir.
+
+const api = window.browser
+const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T
+
+const body = document.body
+const tabsEl = $('#tabs')
+const backBtn = $<HTMLButtonElement>('#back')
+const forwardBtn = $<HTMLButtonElement>('#forward')
+const reloadBtn = $<HTMLButtonElement>('#reload')
+const stage = $('#stage')
+const splitRing = $('#split-ring')
+const palette = $('#palette')
+const q = $<HTMLInputElement>('#q')
+const results = $('#results')
+const tools = $('#tools')
+const kalkanPanel = $('#kalkan')
+const vpnPanel = $('#vpn')
+const torPanel = $('#torp')
+const pwPanel = $('#pw')
+const impPanel = $('#imp')
+
+body.classList.toggle('mac', api.platform === 'darwin')
+body.classList.toggle('incognito', api.incognito)
+body.classList.toggle('tor', api.tor)
+
+const GLOBE =
+  '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M2.4 8h11.2M8 2.2c-2 2.2-2 9.4 0 11.6M8 2.2c2 2.2 2 9.4 0 11.6"/></svg>'
+const SPARK = '<svg viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>'
+const SPLIT = '<svg class="split" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M8 3v10"/></svg>'
+const CLOSE = '<svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg>'
+const PLUS = '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>'
+const ARROW = '<svg viewBox="0 0 16 16"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg>'
+const STAR_ICON = '<svg viewBox="0 0 16 16"><path d="m8 2.3 1.7 3.6 3.9.5-2.9 2.7.8 3.9L8 11.1 4.5 13l.8-3.9-2.9-2.7 3.9-.5z"/></svg>'
+const SEARCH_ICON = '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3 3"/></svg>'
+
+let state: UIState | null = null
+const activeTab = () => state?.tabs.find((t) => t.active)
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+
+function iconFor(tab: TabInfo) {
+  if (tab.loading) return '<div class="spinner"></div>'
+  if (tab.favicon) return `<img src="${esc(tab.favicon)}" alt="">`
+  return tab.url ? GLOBE : SPARK
+}
+
+function place(el: HTMLElement, r: Rect) {
+  Object.assign(el.style, { left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: r.height + 'px' })
+}
+
+// ---------- Çizim ----------
+
+function render(s: UIState) {
+  state = s
+  body.classList.toggle('layout-top', s.layout === 'top')
+  body.classList.toggle('layout-side', s.layout === 'side')
+  document.documentElement.style.setProperty('--site', s.color)
+  body.classList.toggle('dev', s.devMode)
+
+  // Sekmeler: sabitlenmişler başta, sadece ikon olarak.
+  const pins = document.createElement('div')
+  pins.className = 'pins'
+  const others = s.tabs.map((tab) => {
+    const el = document.createElement('div')
+    el.className = 'tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.sleeping ? ' sleeping' : '')
+    el.title = tab.sleeping ? `${tab.title}\nUyuyor, tıklayınca yüklenir` : tab.title
+    el.innerHTML = `<span class="icon">${iconFor(tab)}</span><span class="title">${esc(tab.title)}</span>${tab.split ? SPLIT : ''}<button class="close" title="Kapat">${CLOSE}</button>`
+    el.querySelector('img')?.addEventListener('error', (e) => ((e.target as HTMLElement).outerHTML = GLOBE))
+    el.onmousedown = (e) => e.button === 0 && api.selectTab(tab.id)
+    el.onauxclick = (e) => e.button === 1 && !tab.pinned && api.closeTab(tab.id) // orta tık kapatır
+    el.oncontextmenu = (e) => {
+      e.preventDefault()
+      api.tabMenu(tab.id)
+    }
+    el.querySelector<HTMLButtonElement>('.close')!.onclick = (e) => {
+      e.stopPropagation()
+      api.closeTab(tab.id)
+    }
+    if (tab.pinned) pins.append(el)
+    return tab.pinned ? null : el
+  })
+  tabsEl.replaceChildren(pins, ...others.filter((el): el is HTMLDivElement => !!el), newTabButton())
+  $('#tab-count').textContent = String(s.tabs.length)
+
+  // Gezinme
+  const tab = activeTab()
+  backBtn.disabled = !s.canGoBack
+  forwardBtn.disabled = !s.canGoForward
+  reloadBtn.classList.toggle('loading', !!tab?.loading)
+  $('#progress').classList.toggle('on', !!tab?.loading)
+
+  // Adres
+  const url = tab?.url ?? ''
+  let host = ''
+  let rest = ''
+  try {
+    const u = new URL(url)
+    host = u.host
+    rest = (u.pathname === '/' ? '' : u.pathname) + u.search
+  } catch {}
+  $('#omni-icon').dataset.kind = url.startsWith('https:') ? 'secure' : url.startsWith('http:') ? 'insecure' : 'search'
+  $('#omni-host').textContent = host || (url ? url : '')
+  $('#omni-path').textContent = host ? rest : url ? '' : 'Ara ya da adres yaz'
+
+  // Ortam seçici
+  const envEl = $('#env')
+  envEl.innerHTML = s.env ? envSegment(s.env, s.layout === 'side') : ''
+
+  // Sayfa alanı, cihaz önizleme, bölünmüş ekran
+  place(stage, s.pageRect)
+  stage.classList.toggle('device', !!s.deviceRect)
+  $('#device-name').textContent =
+    s.device === 'phone' ? 'Telefon önizleme · 390 × 844' : s.device === 'tablet' ? 'Tablet önizleme · 820 × 1180' : ''
+
+  if (s.split) {
+    const half = Math.floor((s.pageRect.width - 8) / 2)
+    const index = s.tabs.filter((t) => t.split).findIndex((t) => t.active)
+    const r = { ...s.pageRect, width: half }
+    if (index === 1) {
+      r.x += half + 8
+      r.width = s.pageRect.width - half - 8
+    }
+    place(splitRing, r)
+    splitRing.style.display = 'block'
+  } else {
+    splitRing.style.display = 'none'
+  }
+
+  // Kalkan göstergesi
+  const k = s.kalkan
+  const kBtn = $('#kalkan-btn')
+  const kOff = !k.enabled || k.allowed
+  kBtn.classList.toggle('off', kOff || !k.ready)
+  kBtn.classList.toggle('working', !kOff && k.blocked > 0)
+  $('#kalkan-count').textContent = !kOff && k.blocked > 0 ? String(k.blocked) : ''
+  kBtn.title = !k.ready
+    ? 'Kalkan: listeler yükleniyor'
+    : kOff
+      ? 'Kalkan bu sitede kapalı'
+      : `Kalkan: bu sayfada ${k.blocked} reklam ve izleyici engellendi`
+
+  if (!tools.hidden) renderTools()
+  if (!kalkanPanel.hidden) renderKalkan()
+
+  // Araçlar: varsayılan tarayıcı ve sürüm
+  $('#default-label').textContent = s.defaultBrowser ? 'Varsayılan tarayıcı: Hafif' : 'Varsayılan tarayıcı yap'
+  $<HTMLButtonElement>('#default-row').disabled = s.defaultBrowser
+  const u = s.update
+  $('#version-label').textContent =
+    u.status === 'checking' ? 'denetleniyor' : u.status === 'downloading' ? `${u.latest} iniyor` : u.status === 'downloaded' ? `${u.latest} hazır` : `v${u.version}`
+
+  // Yer imi yıldızı
+  const star = $('#star')
+  star.classList.toggle('on', s.bookmarked)
+  star.classList.toggle('hidden', !/^(https?|file):/.test(url))
+  star.title = s.bookmarked ? 'Yer iminden çıkar (⌘D)' : 'Yer imi ekle (⌘D)'
+
+  // VPN göstergesi
+  renderVpnButton(s.vpn)
+  if (s.tor) renderTorButton(s.tor)
+  if (!vpnPanel.hidden) renderVpn()
+  if (!torPanel.hidden && s.tor) renderTor()
+}
+
+function newTabButton() {
+  const b = document.createElement('button')
+  b.className = 'new-tab'
+  b.title = 'Yeni sekme (⌘T)'
+  b.innerHTML = `${PLUS}<span class="label">Yeni sekme</span>`
+  b.onclick = () => openPalette('', true)
+  return b
+}
+
+function envSegment(env: EnvInfo, showName: boolean) {
+  const buttons = env.options
+    .map((o, i) => `<button class="${o.active ? 'on' : ''}" data-tool="env" data-arg="${i}" title="${esc(env.name)}: ${esc(o.label)}">${esc(o.label)}</button>`)
+    .join('')
+  return `${showName ? `<span class="name">${esc(env.name)}</span>` : ''}<span class="seg">${buttons}</span>`
+}
+
+// ---------- Üst katman ----------
+
+async function openOverlay() {
+  if (body.classList.contains('overlay')) return
+  body.classList.add('overlay')
+  const shots = await api.openOverlay()
+  $('#snapshots').replaceChildren(
+    ...shots.map((s) => {
+      const img = document.createElement('img')
+      img.src = s.image
+      place(img, s.rect)
+      return img
+    }),
+  )
+}
+
+function closeOverlay() {
+  if (!body.classList.contains('overlay')) return
+  palette.hidden = true
+  tools.hidden = true
+  kalkanPanel.hidden = true
+  vpnPanel.hidden = true
+  torPanel.hidden = true
+  torPanel.hidden = true
+  body.classList.remove('overlay')
+  $('#snapshots').replaceChildren()
+  api.closeOverlay()
+}
+
+$('#scrim').onclick = closeOverlay
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeOverlay()
+})
+
+// ---------- Komut paneli ----------
+
+interface Item {
+  html: string
+  run: () => void
+}
+
+let paletteNewTab = false
+let items: Item[] = []
+let sel = 0
+
+async function openPalette(text: string, newTab: boolean) {
+  kalkanPanel.hidden = true
+  vpnPanel.hidden = true
+  torPanel.hidden = true
+  pwPanel.hidden = true
+  impPanel.hidden = true
+  paletteNewTab = newTab
+  tools.hidden = true
+  await openOverlay()
+  palette.hidden = false
+  q.value = text
+  q.placeholder = newTab ? 'Yeni sekmede ara ya da adres yaz' : 'Ara, adres yaz ya da sekme bul'
+  q.focus()
+  q.select()
+  suggestions = []
+  renderResults()
+  loadHistory()
+}
+
+function looksLikeURL(s: string) {
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || (!/\s/.test(s) && /^(localhost|[\w-]+(\.[\w-]+)+|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#].*)?$/.test(s))
+}
+
+let suggestions: { url: string; title: string }[] = []
+let marks: { url: string; title: string; folder: string }[] = []
+let suggestionsFor = ''
+
+async function loadHistory() {
+  const text = q.value.trim()
+  const [list, found] = await Promise.all([text ? api.suggest(text) : [], api.bookmarks(text)])
+  if (q.value.trim() !== text) return // bu arada yazmaya devam edildi
+  suggestions = list
+  marks = found
+  suggestionsFor = text
+  renderResults()
+}
+
+function renderResults() {
+  const text = q.value.trim()
+  if (suggestionsFor !== text) {
+    suggestions = []
+    marks = []
+  }
+  const go = (input: string) => () => {
+    closeOverlay()
+    if (paletteNewTab) api.newTab(input)
+    else api.navigate(input)
+  }
+  items = []
+
+  if (text) {
+    items.push(
+      looksLikeURL(text)
+        ? { html: `${ARROW}<span>${esc(text)}</span><span class="dim">adresine git</span>`, run: go(text) }
+        : { html: `${SEARCH_ICON}<span>${esc(text)}</span><span class="dim">Google'da ara</span>`, run: go(text) },
+    )
+  } else if (paletteNewTab) {
+    items.push({ html: `${PLUS}<span>Boş sekme aç</span>`, run: go('') })
+  }
+
+  const needle = text.toLocaleLowerCase('tr')
+  const tabs = (state?.tabs ?? []).filter(
+    (t) => !needle || t.title.toLocaleLowerCase('tr').includes(needle) || t.url.toLowerCase().includes(needle),
+  )
+  const sections: string[] = []
+  const tabItems: Item[] = tabs.map((t) => ({
+    html: `<span class="icon">${iconFor({ ...t, loading: false })}</span><span>${esc(t.title)}</span><span class="dim">${esc(hostOf(t.url))}</span>${t.active ? '<span class="dim grow"></span><span class="dim">açık</span>' : ''}`,
+    run: () => {
+      closeOverlay()
+      api.selectTab(t.id)
+    },
+  }))
+
+  results.replaceChildren()
+  let index = 0
+  const add = (title: string | null, list: Item[]) => {
+    if (!list.length) return
+    if (title) {
+      const h = document.createElement('div')
+      h.className = 'sec'
+      h.textContent = title
+      results.append(h)
+      sections.push(title)
+    }
+    for (const item of list) {
+      const i = index++
+      const b = document.createElement('button')
+      b.className = 'row'
+      b.innerHTML = item.html
+      b.onmousemove = () => select(i)
+      b.onclick = item.run
+      results.append(b)
+    }
+  }
+  const openUrls = new Set((state?.tabs ?? []).map((t) => t.url))
+  const markUrls = new Set(marks.map((m) => m.url))
+  const markItems: Item[] = marks.map((m) => ({
+    html: `${STAR_ICON}<span>${esc(m.title || hostOf(m.url))}</span><span class="dim">${esc(m.folder || m.url.replace(/^https?:\/\/(www\.)?/, ''))}</span>`,
+    run: go(m.url),
+  }))
+  const suggestionItems: Item[] = suggestions
+    .filter((h) => !openUrls.has(h.url) && !markUrls.has(h.url))
+    .map((h) => ({
+      html: `${GLOBE}<span>${esc(h.title || hostOf(h.url))}</span><span class="dim">${esc(h.url.replace(/^https?:\/\/(www\.)?/, ''))}</span>`,
+      run: go(h.url),
+    }))
+
+  add(null, items)
+  add('Yer imleri', markItems)
+  add('Geçmiş', suggestionItems)
+  add('Açık sekmeler', tabItems)
+  items = [...items, ...markItems, ...suggestionItems, ...tabItems]
+  select(0)
+}
+
+function hostOf(url: string) {
+  try {
+    return new URL(url).host
+  } catch {
+    return ''
+  }
+}
+
+function select(i: number) {
+  const rows = results.querySelectorAll('.row')
+  if (!rows.length) return
+  sel = (i + rows.length) % rows.length
+  rows.forEach((r, j) => r.classList.toggle('sel', j === sel))
+  rows[sel].scrollIntoView({ block: 'nearest' })
+}
+
+q.oninput = () => {
+  renderResults()
+  loadHistory()
+}
+q.onkeydown = (e) => {
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    select(sel + 1)
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    select(sel - 1)
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    if (items[sel]) items[sel].run()
+    else if (q.value.trim()) {
+      closeOverlay()
+      paletteNewTab ? api.newTab(q.value) : api.navigate(q.value)
+    }
+  }
+}
+
+$('#omni').onclick = () => openPalette(activeTab()?.url ?? '', false)
+
+// ---------- Araçlar paneli ----------
+
+async function openTools() {
+  kalkanPanel.hidden = true
+  vpnPanel.hidden = true
+  torPanel.hidden = true
+  pwPanel.hidden = true
+  impPanel.hidden = true
+  palette.hidden = true
+  await openOverlay()
+  $('#tools-main').hidden = false
+  $('#env-editor').hidden = true
+  renderTools()
+  const btn = $('#tools-btn').getBoundingClientRect()
+  if (state?.layout === 'side') {
+    Object.assign(tools.style, { left: btn.right + 14 + 'px', top: 'auto', right: 'auto', bottom: '10px' })
+  } else {
+    Object.assign(tools.style, { left: 'auto', bottom: 'auto', right: innerWidth - btn.right + 'px', top: btn.bottom + 10 + 'px' })
+  }
+  tools.hidden = false
+}
+
+function renderTools() {
+  if (!state) return
+  const tab = activeTab()
+  const web = !!tab?.url && /^https?:/.test(tab.url)
+  $('#clear-host').textContent = web ? hostOf(tab!.url) : ''
+  tools.querySelector<HTMLButtonElement>('[data-tool="clear-site"]')!.disabled = !web
+  $('#split-label').textContent = state.split ? 'Bölünmüş ekranı kapat' : 'Bölünmüş ekran'
+  tools.querySelectorAll<HTMLButtonElement>('#device-seg button').forEach((b) => b.classList.toggle('on', b.dataset.arg === state!.device))
+  tools.querySelectorAll<HTMLButtonElement>('#layout-seg button').forEach((b) => b.classList.toggle('on', b.dataset.layout === state!.layout))
+  tools.querySelectorAll<HTMLButtonElement>('#dev-seg button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'on') === state!.devMode))
+
+  tools.querySelectorAll<HTMLButtonElement>('#sleep-seg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.arg) === state!.sleepMinutes))
+  $('#sleep-count').textContent = state.sleepingCount ? `${state.sleepingCount} sekme uyuyor` : ''
+
+  const envBox = $('#tools-env')
+  if (state.env) {
+    envBox.innerHTML = `<div class="envname">${esc(state.env.name)}</div>${envSegment(state.env, false)}`
+  } else {
+    envBox.innerHTML = `<p class="empty">Bu adres bir projeye bağlı değil. "Düzenle" ile localhost, test ve canlı adreslerini ekleyebilirsin.</p>`
+  }
+}
+
+$('#tools-btn').onclick = openTools
+
+// data-tool taşıyan her buton aynı yoldan çalışır.
+document.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-tool]')
+  if (!b || b.disabled) return
+  const name = b.dataset.tool as ToolName
+  const arg = b.dataset.arg
+  closeOverlay() // her araç sayfayla ilgili; önce panel kapanır, sayfa görünür
+  api.tool(name, name === 'env' ? Number(arg) : arg)
+})
+
+tools.querySelectorAll<HTMLButtonElement>('#dev-seg button').forEach((b) => {
+  b.onclick = () => api.tool('dev-mode', b.dataset.v) // panel açık kalır, satırlar hemen belirir
+})
+
+tools.querySelectorAll<HTMLButtonElement>('#sleep-seg button').forEach((b) => {
+  b.onclick = () => api.tool('sleep', Number(b.dataset.arg)) // panel açık kalır
+})
+
+tools.querySelectorAll<HTMLButtonElement>('#layout-seg button').forEach((b) => {
+  b.onclick = () => {
+    if (b.dataset.layout !== state?.layout) api.tool('layout')
+    closeOverlay()
+  }
+})
+
+// ---------- Kalkan paneli ----------
+
+function anchorPanel(panel: HTMLElement, button: HTMLElement) {
+  const r = button.getBoundingClientRect()
+  if (state?.layout === 'side') {
+    Object.assign(panel.style, { left: r.left + 'px', top: 'auto', right: 'auto', bottom: innerHeight - r.top + 10 + 'px' })
+  } else {
+    Object.assign(panel.style, { left: 'auto', bottom: 'auto', right: Math.max(12, innerWidth - r.right - 40) + 'px', top: r.bottom + 10 + 'px' })
+  }
+}
+
+async function openKalkan() {
+  palette.hidden = true
+  tools.hidden = true
+  vpnPanel.hidden = true
+  torPanel.hidden = true
+  await openOverlay()
+  renderKalkan()
+  anchorPanel(kalkanPanel, $('#kalkan-btn'))
+  kalkanPanel.hidden = false
+}
+
+function renderKalkan() {
+  const k = state!.kalkan
+  const off = !k.enabled || k.allowed
+  kalkanPanel.classList.toggle('off', off)
+  $('#kalkan-host').textContent = k.host || 'Bu sayfa'
+  $('#kalkan-big').textContent = off ? '–' : String(k.blocked)
+  $('#kalkan-caption').textContent = !k.ready
+    ? 'Engelleme listeleri yükleniyor'
+    : !k.enabled
+      ? 'Kalkan tüm sitelerde kapalı'
+      : k.allowed
+        ? 'Bu sitede kapalı; reklamlar ve izleyiciler yükleniyor'
+        : k.blocked === 1
+          ? 'reklam ya da izleyici bu sayfada engellendi'
+          : 'reklam ve izleyici bu sayfada engellendi'
+  const site = $('#kalkan-site-seg')
+  site.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+    b.classList.toggle('on', (b.dataset.v === 'on') === !k.allowed)
+    b.disabled = !k.enabled || !k.host
+  })
+  $('#kalkan-all-seg').querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'on') === k.enabled))
+}
+
+$('#kalkan-btn').onclick = openKalkan
+$('#kalkan-site-seg').querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+  b.onclick = () => {
+    const wantOn = b.dataset.v === 'on'
+    if (wantOn === state!.kalkan.allowed) {
+      closeOverlay()
+      api.tool('kalkan-site')
+    }
+  }
+})
+$('#kalkan-all-seg').querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+  b.onclick = () => {
+    if ((b.dataset.v === 'on') !== state!.kalkan.enabled) {
+      closeOverlay()
+      api.tool('kalkan-power', b.dataset.v)
+    }
+  }
+})
+
+// ---------- VPN paneli ----------
+
+declare const VPN_MAP: { w: number; h: number; dots: number[]; loc: Record<string, [number, number]> }
+
+const regionNames = new Intl.DisplayNames(['tr'], { type: 'region' })
+function countryName(code: string) {
+  try {
+    return code ? regionNames.of(code.toUpperCase()) ?? code : ''
+  } catch {
+    return code
+  }
+}
+
+const WARP_HELP = `<b>Cloudflare WARP uygulaması gerekli</b>
+  <ol>
+    <li>one.one.one.one adresinden WARP'ı indirip kur.</li>
+    <li>Ayarlar › Gelişmiş › Proxy'yi yapılandır'dan proxy'yi aç, portu 40000 yap.</li>
+    <li>Bağlantı modu olarak "WARP yerel proxy üzerinden"i seç ve bağlan.</li>
+  </ol>`
+
+// Noktalı harita: bağlıyken çıkış ülkesi parlar ve ondan dalgalar yayılır,
+// bağlanırken tarama dalgası geçer, koptuğunda nokta turuncuya döner.
+const vpnMap = (() => {
+  const canvas = $<HTMLCanvasElement>('#vpn-map')
+  const ctx = canvas.getContext('2d')!
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let frame = 0
+  let lastCountry = ''
+  let burstAt = -1e9 // bağlandığı an: büyük "kilit" dalgası
+  let status: VpnInfo['status'] = 'off'
+  let country = ''
+
+  function size() {
+    const dpr = devicePixelRatio || 1
+    const r = canvas.getBoundingClientRect()
+    canvas.width = Math.round(r.width * dpr)
+    canvas.height = Math.round(r.height * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    return r
+  }
+
+  function draw(now: number) {
+    const r = canvas.getBoundingClientRect()
+    const scale = (r.width - 16) / VPN_MAP.w
+    const ox = 8
+    const oy = 10
+    ctx.clearRect(0, 0, r.width, r.height)
+
+    const pin = VPN_MAP.loc[country || lastCountry] ?? [VPN_MAP.w * 0.52, VPN_MAP.h * 0.32]
+    const t = reduced.matches ? 0.35 : now / 1000
+    const dots = VPN_MAP.dots
+    const burst = (now - burstAt) / 900 // 0..1 bağlanma anı
+
+    for (let k = 0; k < dots.length; k += 2) {
+      const x = dots[k]
+      const y = dots[k + 1]
+      const d = Math.hypot(x - pin[0], (y - pin[1]) * 1.1)
+      let a = 0.13 // sönük nokta
+      let blue = 0 // 0: beyaz, 1: mavi
+      let amber = 0
+
+      if (status === 'on') {
+        const glow = Math.max(0, 1 - d / 16)
+        a += glow * glow * 0.72
+        blue = glow > 0 ? 1 : 0
+        if (!reduced.matches) {
+          const ring = ((t % 2.8) / 2.8) * 26 // her 2.8 sn'de bir halka
+          const near = Math.max(0, 1 - Math.abs(d - ring) / 1.6)
+          a += near * 0.4 * (1 - ring / 26)
+          if (near > 0) blue = 1
+        }
+        if (burst >= 0 && burst < 1) {
+          const front = burst * 70
+          const near = Math.max(0, 1 - Math.abs(d - front) / 3)
+          a += near * 0.75 * (1 - burst)
+          if (near > 0) blue = 1
+        }
+      } else if (status === 'connecting') {
+        const front = ((t % 1.6) / 1.6) * 75 // tarama dalgası
+        const near = Math.max(0, 1 - Math.abs(d - front) / 4)
+        a += near * 0.5
+        if (near > 0.1) blue = 0.6
+      } else if (status === 'error') {
+        const glow = Math.max(0, 1 - d / 7)
+        a += glow * 0.35 * (0.75 + 0.25 * Math.sin(t * 2.4))
+        amber = glow > 0 ? 1 : 0
+      }
+
+      ctx.fillStyle = amber
+        ? `rgba(240,180,76,${a})`
+        : blue
+          ? `rgba(${Math.round(255 - 162 * blue)},${Math.round(255 - 100 * blue)},255,${Math.min(a, 1)})`
+          : `rgba(255,255,255,${a})`
+      ctx.beginPath()
+      ctx.arc(ox + x * scale, oy + y * scale, 1.15, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    // Çıkış noktası
+    if (status === 'on' || status === 'error') {
+      const px = ox + pin[0] * scale
+      const py = oy + pin[1] * scale
+      const color = status === 'on' ? '93,155,255' : '240,180,76'
+      const halo = ctx.createRadialGradient(px, py, 0, px, py, 22)
+      halo.addColorStop(0, `rgba(${color},0.45)`)
+      halo.addColorStop(1, `rgba(${color},0)`)
+      ctx.fillStyle = halo
+      ctx.beginPath()
+      ctx.arc(px, py, 22, 0, Math.PI * 2)
+      ctx.fill()
+      if (status === 'on' && !reduced.matches) {
+        const p = (t % 2.8) / 2.8
+        ctx.strokeStyle = `rgba(${color},${0.55 * (1 - p)})`
+        ctx.lineWidth = 1.2
+        ctx.beginPath()
+        ctx.arc(px, py, 4 + p * 26, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      ctx.fillStyle = status === 'on' ? '#e6efff' : '#ffe2ad'
+      ctx.beginPath()
+      ctx.arc(px, py, 3.2, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  function loop(now: number) {
+    draw(now)
+    frame = reduced.matches ? 0 : requestAnimationFrame(loop)
+  }
+
+  return {
+    update(v: VpnInfo) {
+      if (v.status === 'on' && status !== 'on') burstAt = performance.now()
+      status = v.status
+      country = v.country
+      if (v.country) lastCountry = v.country
+      if (reduced.matches && !vpnPanel.hidden) draw(performance.now())
+    },
+    start() {
+      size()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(loop)
+    },
+    stop() {
+      cancelAnimationFrame(frame)
+      frame = 0
+    },
+  }
+})()
+
+let vpnClock = 0
+let lastVpnStatus: VpnInfo['status'] = 'off'
+
+function clock(since: number) {
+  const s = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  const h = Math.floor(s / 3600)
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
+  return `${h}:${m}:${String(s % 60).padStart(2, '0')}`
+}
+
+async function openVpn() {
+  palette.hidden = true
+  tools.hidden = true
+  kalkanPanel.hidden = true
+  await openOverlay()
+  $<HTMLInputElement>('#vpn-custom-input').value = state!.vpn.custom
+  anchorPanel(vpnPanel, $('#vpn-btn'))
+  vpnPanel.hidden = false
+  renderVpn()
+  vpnMap.start()
+  clearInterval(vpnClock)
+  vpnClock = window.setInterval(() => {
+    if (vpnPanel.hidden) return clearInterval(vpnClock)
+    if (state!.vpn.since) $('#vpn-time').textContent = clock(state!.vpn.since)
+  }, 1000)
+  if (state!.vpn.enabled) api.tool('vpn-check')
+}
+
+// Panel gizlenince animasyon dursun
+new MutationObserver(() => {
+  if (vpnPanel.hidden) vpnMap.stop()
+}).observe(vpnPanel, { attributes: true, attributeFilter: ['hidden'] })
+
+function renderVpn() {
+  const v = state!.vpn
+  vpnMap.update(v)
+  for (const st of ['on', 'connecting', 'error', 'off']) vpnPanel.classList.toggle(st, v.status === st)
+  const provider = v.provider === 'warp' ? 'Cloudflare WARP' : "Kendi proxy'n"
+  $('#vpn-sub').textContent =
+    v.status === 'on' ? `Bağlı · ${provider}` : v.status === 'connecting' ? 'Bağlanıyor' : v.status === 'error' ? 'Bağlanamadı' : 'Kapalı'
+
+  const place = $('#vpn-place')
+  const ip = $('#vpn-ip')
+  if (v.status === 'on') {
+    place.textContent = countryName(v.country) || 'Bağlı'
+    ip.textContent = `Siteler seni ${v.ip} olarak görüyor`
+  } else if (v.status === 'connecting') {
+    place.textContent = 'Tünel kuruluyor'
+    ip.textContent = `${provider} ile şifreli bağlantı hazırlanıyor`
+  } else if (v.status === 'error') {
+    place.textContent = 'Sayfalar beklemede'
+    ip.textContent = v.error + ' Gerçek IP adresin gizli kalıyor.'
+  } else {
+    place.textContent = 'Korumasız'
+    ip.textContent = 'Siteler gerçek IP adresini görüyor'
+  }
+
+  $('#vpn-time').textContent = v.since ? clock(v.since) : '0:00:00'
+  $('#vpn-latency').textContent = v.latency ? `${v.latency} ms` : '–'
+  $('#vpn-colo').textContent = v.colo || '–'
+  $('#vpn-power-label').textContent =
+    v.status === 'on' ? 'Bağlantıyı kes' : v.status === 'connecting' ? 'Bağlanıyor…' : v.status === 'error' ? 'Tekrar dene' : 'Bağlan'
+
+  $('#vpn-provider-seg').querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v.provider))
+  $('#vpn-custom').hidden = v.provider !== 'custom'
+  const help = $('#vpn-help')
+  help.hidden = !(v.status === 'error' && v.provider === 'warp')
+  if (!help.hidden) help.innerHTML = WARP_HELP
+}
+
+function renderVpnButton(v: VpnInfo) {
+  const vBtn = $('#vpn-btn')
+  vBtn.classList.remove('on', 'connecting', 'error', 'off')
+  vBtn.classList.add(v.status)
+  if (v.status === 'on' && lastVpnStatus !== 'on') {
+    vBtn.classList.remove('just-on')
+    void vBtn.offsetWidth
+    vBtn.classList.add('just-on')
+  }
+  lastVpnStatus = v.status
+  $('#vpn-label').textContent = v.status === 'on' ? v.country : ''
+  vBtn.title =
+    v.status === 'on'
+      ? `VPN açık: ${countryName(v.country)} · ${v.ip}`
+      : v.status === 'connecting'
+        ? 'VPN bağlanıyor'
+        : v.status === 'error'
+          ? 'VPN bağlanamadı, sayfalar açılmıyor'
+          : 'VPN kapalı (⌥⌘V)'
+}
+
+$('#vpn-btn').onclick = openVpn
+$('#vpn-power').onclick = () => {
+  const v = state!.vpn
+  if (v.status === 'error') api.tool('vpn-check')
+  else api.tool('vpn-power', v.enabled ? 'off' : 'on')
+}
+$('#vpn-off').onclick = () => api.tool('vpn-power', 'off')
+$('#vpn-provider-seg').querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+  b.onclick = () => {
+    if (b.dataset.v !== state!.vpn.provider) api.tool('vpn-provider', b.dataset.v)
+  }
+})
+const saveCustom = () => api.tool('vpn-custom', $<HTMLInputElement>('#vpn-custom-input').value.trim())
+$('#vpn-custom-save').onclick = saveCustom
+$<HTMLInputElement>('#vpn-custom-input').onkeydown = (e) => {
+  if (e.key === 'Enter') saveCustom()
+}
+
+// ---------- Tor paneli ----------
+
+// Haritada devre: paket üç şifre katmanıyla yola çıkar, her sunucuda bir katman soyulur.
+const torMap = (() => {
+  const canvas = $<HTMLCanvasElement>('#tor-map')
+  const ctx = canvas.getContext('2d')!
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let frame = 0
+  let info: TorInfo | null = null
+  let builtAt = -1e9
+
+  function size() {
+    const dpr = devicePixelRatio || 1
+    const r = canvas.getBoundingClientRect()
+    canvas.width = Math.round(r.width * dpr)
+    canvas.height = Math.round(r.height * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  }
+
+  // Aynı ülkede iki sunucu varsa noktalar üst üste binmesin
+  function hopPoints(circuit: TorHop[]) {
+    const pts: [number, number][] = []
+    circuit.forEach((h, i) => {
+      const base = VPN_MAP.loc[h.country] ?? [VPN_MAP.w * (0.3 + i * 0.2), VPN_MAP.h * 0.35]
+      let [x, y] = base
+      while (pts.some(([px, py]) => Math.hypot(px - x, py - y) < 2.5)) {
+        x += 2.6
+        y -= 1.2
+      }
+      pts.push([x, y])
+    })
+    return pts
+  }
+
+  // Yayın üzerindeki nokta (ikinci dereceden Bezier, yukarı doğru kavisli)
+  function arcPoint(a: [number, number], b: [number, number], t: number): [number, number] {
+    const lift = Math.min(10, Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.35)
+    const c: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - lift]
+    const u = 1 - t
+    return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]
+  }
+
+  // Görüş: devre kurulunca harita üç sunucuya yumuşakça yakınlaşır
+  const view = { cx: VPN_MAP.w / 2, cy: VPN_MAP.h / 2, z: 1, yc: 0 }
+
+  function draw(now: number) {
+    const r = canvas.getBoundingClientRect()
+    const base = (r.width - 16) / VPN_MAP.w
+    const status = info?.status ?? 'off'
+    const hops = status === 'on' && info && info.circuit.length === 3 ? hopPoints(info.circuit) : null
+
+    let target = { cx: VPN_MAP.w / 2, cy: VPN_MAP.h / 2, z: 1, yc: 10 + (VPN_MAP.h / 2) * base }
+    if (hops) {
+      const xs = hops.map((p) => p[0])
+      const ys = hops.map((p) => p[1])
+      const bw = Math.max(6, Math.max(...xs) - Math.min(...xs))
+      const bh = Math.max(4, Math.max(...ys) - Math.min(...ys))
+      const z = Math.max(1, Math.min(3.2, (r.width * 0.5) / (bw * base), (r.height * 0.32) / (bh * base)))
+      target = { cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, z, yc: r.height * 0.33 }
+    }
+    if (!view.yc || reduced.matches) Object.assign(view, target)
+    else {
+      const k = 0.07
+      view.cx += (target.cx - view.cx) * k
+      view.cy += (target.cy - view.cy) * k
+      view.z += (target.z - view.z) * k
+      view.yc += (target.yc - view.yc) * k
+    }
+    const scale = base * view.z
+    const X = (x: number) => r.width / 2 + (x - view.cx) * scale
+    const Y = (y: number) => view.yc + (y - view.cy) * scale
+    const dotR = 1.15 + (view.z - 1) * 0.3
+
+    ctx.clearRect(0, 0, r.width, r.height)
+    const t = reduced.matches ? 0.6 : now / 1000
+    const dots = VPN_MAP.dots
+
+    // Noktalar; bağlanırken ağ keşfediliyormuş gibi rastgele yanıp söner
+    const bucket = Math.floor(t * 6)
+    const share = status === 'starting' ? 0.05 + (info!.progress / 100) * 0.12 : status === 'downloading' ? 0.04 : 0
+    for (let k = 0; k < dots.length; k += 2) {
+      let a = 0.12
+      let lit = false
+      if (share) {
+        const h = Math.sin((k * 12.9898 + bucket * 78.233) * 43758.5453) % 1
+        if (Math.abs(h) < share) {
+          a = 0.55
+          lit = true
+        }
+      }
+      const dx = X(dots[k])
+      const dy = Y(dots[k + 1])
+      if (dx < -4 || dy < -4 || dx > r.width + 4 || dy > r.height + 4) continue
+      ctx.fillStyle = lit ? `rgba(185,140,240,${a})` : `rgba(255,255,255,${a})`
+      ctx.beginPath()
+      ctx.arc(dx, dy, dotR, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    if (!hops) return
+    const pts = hops
+    const grow = Math.min(1, (now - builtAt) / 1100) // devre ilk çizildiğinde yaylar uzar
+
+    // Yaylar
+    ctx.lineWidth = 1.4
+    ctx.lineCap = 'round'
+    for (let i = 0; i < 2; i++) {
+      const part = Math.max(0, Math.min(1, grow * 2 - i))
+      if (!part) continue
+      ctx.strokeStyle = 'rgba(185,140,240,0.55)'
+      ctx.setLineDash([3, 4])
+      ctx.lineDashOffset = reduced.matches ? 0 : -t * 14
+      ctx.beginPath()
+      for (let s = 0; s <= 30 * part; s++) {
+        const [x, y] = arcPoint(pts[i], pts[i + 1], s / 30)
+        if (s === 0) ctx.moveTo(X(x), Y(y))
+        else ctx.lineTo(X(x), Y(y))
+      }
+      ctx.stroke()
+    }
+    ctx.setLineDash([])
+
+    // Sunucular: giriş, orta, çıkış
+    pts.forEach(([x, y], i) => {
+      const exit = i === 2
+      const halo = ctx.createRadialGradient(X(x), Y(y), 0, X(x), Y(y), exit ? 20 : 13)
+      halo.addColorStop(0, `rgba(185,140,240,${exit ? 0.5 : 0.32})`)
+      halo.addColorStop(1, 'rgba(185,140,240,0)')
+      ctx.fillStyle = halo
+      ctx.beginPath()
+      ctx.arc(X(x), Y(y), exit ? 20 : 13, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = exit ? '#f3e9ff' : '#d9c2f7'
+      ctx.beginPath()
+      ctx.arc(X(x), Y(y), exit ? 3.4 : 2.4, 0, Math.PI * 2)
+      ctx.fill()
+    })
+
+    // Paket: giriş → orta → çıkış; her sunucudan sonra bir halka (şifre katmanı) eksilir
+    if (grow < 1 || reduced.matches) return
+    const cycle = (t % 3) / 3
+    if (cycle > 0.82) return // kısa bir ara, sonra yeni paket
+    const p = cycle / 0.82
+    const leg = p < 0.5 ? 0 : 1
+    const lp = leg === 0 ? p / 0.5 : (p - 0.5) / 0.5
+    const ease = lp < 0.5 ? 2 * lp * lp : 1 - Math.pow(-2 * lp + 2, 2) / 2
+    const [px, py] = arcPoint(pts[leg], pts[leg + 1], ease)
+    const layers = 2 - leg // girişte bir katman soyuldu
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.arc(X(px), Y(py), 2.2, 0, Math.PI * 2)
+    ctx.fill()
+    for (let l = 1; l <= layers; l++) {
+      ctx.strokeStyle = `rgba(214,186,250,${0.75 - l * 0.18})`
+      ctx.lineWidth = 1.2
+      ctx.beginPath()
+      ctx.arc(X(px), Y(py), 2.2 + l * 2.6, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+  }
+
+  function loop(now: number) {
+    draw(now)
+    frame = reduced.matches ? 0 : requestAnimationFrame(loop)
+  }
+
+  return {
+    update(next: TorInfo) {
+      const was = info?.circuit.map((h) => h.ip).join() ?? ''
+      const key = next.circuit.map((h) => h.ip).join()
+      if (next.status === 'on' && next.circuit.length === 3 && key !== was) builtAt = performance.now()
+      info = next
+      if (reduced.matches && !torPanel.hidden) draw(performance.now())
+    },
+    start() {
+      size()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(loop)
+    },
+    stop() {
+      cancelAnimationFrame(frame)
+      frame = 0
+    },
+  }
+})()
+
+async function openTor() {
+  if (!state?.tor) return
+  palette.hidden = true
+  tools.hidden = true
+  kalkanPanel.hidden = true
+  vpnPanel.hidden = true
+  await openOverlay()
+  $<HTMLSelectElement>('#tor-exit').value = state.tor.exitCountry
+  anchorPanel(torPanel, $('#tor-btn'))
+  torPanel.hidden = false
+  renderTor()
+  torMap.start()
+}
+
+new MutationObserver(() => {
+  if (torPanel.hidden) torMap.stop()
+}).observe(torPanel, { attributes: true, attributeFilter: ['hidden'] })
+
+function renderTor() {
+  const v = state!.tor!
+  torMap.update(v)
+  for (const st of ['on', 'starting', 'downloading', 'error', 'off']) torPanel.classList.toggle(st, v.status === st)
+  const exit = v.circuit[2]
+  $('#tor-sub').textContent =
+    v.status === 'on' ? 'Tor ağına bağlı' : v.status === 'downloading' ? 'İlk kurulum' : v.status === 'starting' ? `Bağlanıyor · %${v.progress}` : v.status === 'error' ? 'Bağlanamadı' : 'Kapalı'
+  $('#tor-place').textContent =
+    v.status === 'on'
+      ? exit?.country ? `${countryName(exit.country)} üzerinden` : 'Devre kuruluyor'
+      : v.status === 'downloading'
+        ? 'Tor indiriliyor'
+        : v.status === 'starting'
+          ? 'Tor ağına bağlanılıyor'
+          : v.status === 'error'
+            ? 'Sayfalar beklemede'
+            : 'Tor kapalı'
+  $('#tor-ip').textContent =
+    v.status === 'on'
+      ? exit?.ip ? `Siteler seni ${exit.ip} olarak görüyor` : 'Çıkış sunucusu bekleniyor'
+      : v.status === 'error'
+        ? `${v.error}. Gerçek IP adresin gizli kalıyor.`
+        : v.status === 'starting' && v.step === 'Tor ağına bağlanılıyor'
+          ? 'Gönüllü sunucularla şifreli bağlantı kuruluyor'
+          : v.step
+  $<HTMLElement>('#tor-progress div').style.width = `${v.progress}%`
+
+  const rows = torPanel.querySelectorAll('#tor-hops li')
+  rows.forEach((li, i) => {
+    const hop = v.circuit[i]
+    li.querySelector('em')!.textContent = hop ? countryName(hop.country) || 'Bilinmiyor' : '–'
+    li.querySelector('code')!.textContent = hop?.ip ?? ''
+  })
+  const btn = $<HTMLButtonElement>('#tor-new')
+  btn.disabled = v.status === 'starting' || v.status === 'downloading'
+  $('#tor-new-label').textContent = v.status === 'error' ? 'Tekrar dene' : 'Yeni kimlik'
+}
+
+function renderTorButton(v: TorInfo) {
+  const b = $('#tor-btn')
+  b.classList.remove('on', 'starting', 'downloading', 'error', 'off')
+  b.classList.add(v.status)
+  $('#tor-label').textContent = v.status === 'on' ? v.circuit[2]?.country ?? '' : v.status === 'starting' ? `%${v.progress}` : ''
+  b.title = v.status === 'on' ? `Tor: ${countryName(v.circuit[2]?.country ?? '')} üzerinden çıkıyor` : v.step || 'Tor'
+}
+
+$('#tor-btn').onclick = openTor
+$('#tor-new').onclick = () => api.tool(state!.tor?.status === 'error' ? 'tor-retry' : 'tor-newnym')
+$<HTMLSelectElement>('#tor-exit').onchange = (e) => api.tool('tor-exit', (e.target as HTMLSelectElement).value)
+
+// ---------- Şifreler ve aktarma ----------
+
+const ICON_EYE = '<svg viewBox="0 0 16 16"><path d="M1.8 8s2.3-4.3 6.2-4.3S14.2 8 14.2 8 11.9 12.3 8 12.3 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.9"/></svg>'
+const ICON_COPY = '<svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"/></svg>'
+const ICON_TRASH = '<svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>'
+
+let pwItems: PasswordList['items'] = []
+
+async function hidePanelsAndOverlay() {
+  palette.hidden = true
+  tools.hidden = true
+  kalkanPanel.hidden = true
+  vpnPanel.hidden = true
+  torPanel.hidden = true
+  pwPanel.hidden = true
+  impPanel.hidden = true
+  await openOverlay()
+}
+
+function placePanel(panel: HTMLElement) {
+  anchorPanel(panel, $('#tools-btn'))
+  panel.hidden = false
+}
+
+async function openPasswords() {
+  await hidePanelsAndOverlay()
+  const data = await api.passwords()
+  pwItems = data.items
+  $('#pw-sub').textContent = data.available ? `${pwItems.length} kayıtlı hesap` : 'Sistem anahtarlığı kullanılamıyor'
+  $<HTMLInputElement>('#pw-q').value = ''
+  renderPasswords(data.available)
+  placePanel(pwPanel)
+  $<HTMLInputElement>('#pw-q').focus()
+}
+
+function renderPasswords(available = true) {
+  const list = $('#pw-list')
+  const needle = $<HTMLInputElement>('#pw-q').value.trim().toLocaleLowerCase('tr')
+  const shown = pwItems.filter((p) => !needle || (p.host + ' ' + p.username).toLocaleLowerCase('tr').includes(needle))
+  list.replaceChildren()
+  if (!available) {
+    list.innerHTML = '<p class="empty">Bu sistemde güvenli anahtarlık bulunamadı, bu yüzden şifre kaydedilmiyor. Linux\'ta GNOME Keyring ya da KWallet kurulu olmalı.</p>'
+    return
+  }
+  if (!shown.length) {
+    list.innerHTML = `<p class="empty">${needle ? 'Eşleşen hesap yok.' : 'Henüz kayıtlı şifre yok. Bir siteye giriş yapınca Hafif kaydetmeyi soracak.'}</p>`
+    return
+  }
+  for (const p of shown) {
+    const row = document.createElement('div')
+    row.className = 'pw-row'
+    row.innerHTML = `<span class="k">${esc(p.host.slice(0, 1).toUpperCase())}</span>
+      <span class="who"><span class="host">${esc(p.host)}</span><span class="user">${esc(p.username || '(kullanıcı adı yok)')}</span></span>
+      <span class="acts">
+        <button data-a="reveal" title="Şifreyi göster">${ICON_EYE}</button>
+        <button data-a="copy" title="Şifreyi kopyala">${ICON_COPY}</button>
+        <button data-a="remove" class="danger" title="Sil">${ICON_TRASH}</button>
+      </span>`
+    row.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+      b.onclick = async () => {
+        const a = b.dataset.a as 'reveal' | 'copy' | 'remove'
+        const result = await api.passwordAction(a, p.id)
+        if (a === 'reveal' && typeof result === 'string') {
+          const user = row.querySelector<HTMLElement>('.user')!
+          user.textContent = result
+          user.classList.add('shown')
+          setTimeout(() => {
+            user.textContent = p.username || '(kullanıcı adı yok)'
+            user.classList.remove('shown')
+          }, 15_000)
+        }
+        if (a === 'copy' && result) b.title = 'Kopyalandı · 30 sn sonra panodan silinir'
+        if (a === 'remove') {
+          pwItems = pwItems.filter((x) => x.id !== p.id)
+          $('#pw-sub').textContent = `${pwItems.length} kayıtlı hesap`
+          renderPasswords()
+        }
+      }
+    })
+    list.append(row)
+  }
+}
+
+$<HTMLInputElement>('#pw-q').oninput = () => renderPasswords()
+$('#pw-import').onclick = async () => {
+  if (await api.passwordAction('import')) openPasswords()
+}
+$('#pw-export').onclick = () => api.passwordAction('export')
+
+async function openImport() {
+  await hidePanelsAndOverlay()
+  const sources = await api.importSources()
+  const list = $('#imp-list')
+  list.replaceChildren()
+  if (!sources.length) list.innerHTML = '<p class="empty">Bu bilgisayarda Chrome, Brave, Edge ya da Arc profili bulunamadı.</p>'
+  for (const name of sources) {
+    const row = document.createElement('div')
+    row.className = 'row static'
+    row.innerHTML = `<b>${esc(name)}</b><button>Aktar</button>`
+    const b = row.querySelector('button')!
+    b.onclick = async () => {
+      b.disabled = true
+      b.textContent = 'Aktarılıyor…'
+      const r = await api.importFrom(name)
+      const nf = new Intl.NumberFormat('tr-TR')
+      b.textContent = r ? `${nf.format(r.bookmarks)} yer imi · ${nf.format(r.history)} geçmiş` : 'Aktarılamadı'
+    }
+    list.append(row)
+  }
+  placePanel(impPanel)
+}
+
+$('#imp-pw').onclick = async () => {
+  if (await api.passwordAction('import')) openPasswords()
+}
+
+document.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-open]')
+  if (!b) return
+  if (b.dataset.open === 'passwords') openPasswords()
+  if (b.dataset.open === 'import') openImport()
+})
+
+$('#star').onclick = () => api.tool('bookmark')
+
+// ---------- Sayfada bul ----------
+
+const findBox = $('#find')
+const findQ = $<HTMLInputElement>('#find-q')
+
+function openFind() {
+  if (body.classList.contains('overlay')) closeOverlay()
+  body.classList.add('finding')
+  findBox.hidden = false
+  findQ.focus()
+  findQ.select()
+  if (findQ.value) api.find(findQ.value, true, false)
+}
+
+function closeFind() {
+  body.classList.remove('finding')
+  findBox.hidden = true
+  $('#find-count').textContent = ''
+  api.stopFind()
+}
+
+findQ.oninput = () => {
+  if (!findQ.value) $('#find-count').textContent = ''
+  api.find(findQ.value, true, false)
+}
+findQ.onkeydown = (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    api.find(findQ.value, !e.shiftKey, true)
+  } else if (e.key === 'Escape') {
+    e.stopPropagation()
+    closeFind()
+  }
+}
+$('#find-next').onclick = () => api.find(findQ.value, true, true)
+$('#find-prev').onclick = () => api.find(findQ.value, false, true)
+$('#find-close').onclick = closeFind
+api.onFindResult((active, matches) => {
+  if (!findQ.value) return
+  $('#find-count').textContent = matches ? `${active} / ${matches}` : 'Bulunamadı'
+  findBox.classList.toggle('none', !matches)
+})
+
+// ---------- Ortam düzenleyici ----------
+
+let draft: EnvGroupData[] = []
+const DEFAULT_LABELS = ['Yerel', 'Test', 'Canlı']
+
+$('#env-edit-btn').onclick = async () => {
+  draft = (await api.getEnvironments()).map((g) => ({ name: g.name, urls: g.urls.map((u) => ({ ...u })) }))
+  if (!draft.length) draft.push(emptyGroup())
+  $('#tools-main').hidden = true
+  $('#env-editor').hidden = false
+  renderEditor()
+}
+
+function emptyGroup(): EnvGroupData {
+  return { name: '', urls: DEFAULT_LABELS.map((label) => ({ label, url: '' })) }
+}
+
+function renderEditor() {
+  const box = $('#env-groups')
+  box.replaceChildren(
+    ...draft.map((g, gi) => {
+      const el = document.createElement('div')
+      el.className = 'group'
+      el.innerHTML =
+        `<div class="gname"><input data-k="name" placeholder="Proje adı" value="${esc(g.name)}"><button class="icon-btn" data-remove title="Projeyi sil">${CLOSE}</button></div>` +
+        g.urls
+          .map(
+            (u, ui) =>
+              `<input data-k="label" data-i="${ui}" value="${esc(u.label)}"><input data-k="url" data-i="${ui}" placeholder="${['http://localhost:3000', 'https://test.ornek.com', 'https://ornek.com'][ui] ?? 'https://'}" value="${esc(u.url)}">`,
+          )
+          .join('')
+      el.oninput = (e) => {
+        const t = e.target as HTMLInputElement
+        const i = Number(t.dataset.i)
+        if (t.dataset.k === 'name') g.name = t.value
+        if (t.dataset.k === 'label') g.urls[i].label = t.value
+        if (t.dataset.k === 'url') g.urls[i].url = t.value
+      }
+      el.querySelector<HTMLButtonElement>('[data-remove]')!.onclick = () => {
+        draft.splice(gi, 1)
+        renderEditor()
+      }
+      return el
+    }),
+  )
+}
+
+$('#env-add').onclick = () => {
+  draft.push(emptyGroup())
+  renderEditor()
+}
+$('#env-cancel').onclick = () => {
+  $('#env-editor').hidden = true
+  $('#tools-main').hidden = false
+}
+$('#env-save').onclick = () => {
+  const clean = draft
+    .map((g) => ({
+      name: g.name.trim() || 'Proje',
+      urls: g.urls
+        .map((u) => ({ label: u.label.trim(), url: u.url.trim().replace(/\/+$/, '') }))
+        .filter((u) => u.label && u.url)
+        .map((u) => ({ ...u, url: /^[a-z]+:\/\//i.test(u.url) ? u.url : (u.url.startsWith('localhost') ? 'http://' : 'https://') + u.url })),
+    }))
+    .filter((g) => g.urls.length >= 2)
+  api.saveEnvironments(clean)
+  closeOverlay()
+}
+
+// ---------- Bildirim ----------
+
+let toastTimer = 0
+api.onToast((text, action, duration = 4500) => {
+  const toast = $('#toast')
+  $('#toast-text').textContent = text
+  const btn = $<HTMLButtonElement>('#toast-action')
+  btn.textContent = action?.label ?? ''
+  btn.onclick = () => {
+    if (action) api.toastAction(action.id)
+    toast.hidden = true
+  }
+  toast.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => (toast.hidden = true), duration)
+})
+
+// ---------- Ana süreçten gelenler ----------
+
+api.onState(render)
+api.onCommand((cmd) => {
+  if (cmd.type === 'palette') openPalette(cmd.text, cmd.newTab)
+  if (cmd.type === 'tools') openTools()
+  if (cmd.type === 'find') openFind()
+  if (cmd.type === 'kalkan') openKalkan()
+  if (cmd.type === 'vpn') openVpn()
+  if (cmd.type === 'tor') openTor()
+  if (cmd.type === 'passwords') openPasswords()
+  if (cmd.type === 'import') openImport()
+})
+
+backBtn.onclick = () => api.back()
+forwardBtn.onclick = () => api.forward()
+reloadBtn.onclick = () => (reloadBtn.classList.contains('loading') ? api.stop() : api.reload())

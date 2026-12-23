@@ -1,0 +1,178 @@
+// Arayüz (ui.ts) ile ana süreç arasında paylaşılan tipler.
+
+interface TabInfo {
+  id: number
+  title: string
+  url: string
+  favicon: string | null
+  loading: boolean
+  active: boolean
+  split: boolean // bölünmüş ekranda mı
+  pinned: boolean
+  sleeping: boolean // bellekten atıldı, tıklayınca yüklenir
+}
+
+interface KalkanInfo {
+  ready: boolean // listeler yüklendi mi
+  enabled: boolean
+  allowed: boolean // bu sitede kapatıldı mı
+  host: string
+  blocked: number // bu sayfada engellenen istek
+}
+
+interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+interface EnvInfo {
+  name: string
+  options: { label: string; active: boolean }[]
+}
+
+type VpnProvider = 'warp' | 'custom'
+
+interface VpnInfo {
+  enabled: boolean
+  provider: VpnProvider
+  custom: string // kendi proxy adresi
+  status: 'off' | 'connecting' | 'on' | 'error'
+  ip: string // sitelerin gördüğü çıkış IP'si
+  country: string // iki harfli ülke kodu
+  warp: boolean
+  error: string
+  colo: string // çıkış yapılan veri merkezi (ör. FRA)
+  latency: number // tünel üzerinden gidiş-dönüş, ms
+  since: number // bağlandığı an (ms), bağlı değilse 0
+}
+
+type DeviceMode = 'off' | 'phone' | 'tablet'
+
+interface UIState {
+  tabs: TabInfo[]
+  canGoBack: boolean
+  canGoForward: boolean
+  layout: 'top' | 'side'
+  color: string // açık sitenin rengi (ortam ışığı)
+  env: EnvInfo | null
+  device: DeviceMode
+  deviceRect: Rect | null
+  pageRect: Rect
+  split: boolean
+  kalkan: KalkanInfo
+  bookmarked: boolean
+  defaultBrowser: boolean
+  update: UpdateInfo
+  sleepMinutes: number
+  sleepingCount: number
+  devMode: boolean
+  vpn: VpnInfo
+  tor: TorInfo | null // sadece Tor penceresinde
+}
+
+interface Snapshot {
+  image: string // data URL
+  rect: Rect
+}
+
+interface EnvGroupData {
+  name: string
+  urls: { label: string; url: string }[]
+}
+
+// Ana süreçten arayüze gelen komutlar
+type UICommand = { type: 'palette'; text: string; newTab: boolean } | { type: 'tools' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' }
+
+type ToolName =
+  | 'env'
+  | 'clear-site'
+  | 'device'
+  | 'split'
+  | 'shot-visible'
+  | 'shot-full'
+  | 'devtools'
+  | 'incognito'
+  | 'layout'
+  | 'kalkan-site'
+  | 'kalkan-power'
+  | 'sleep'
+  | 'reopen'
+  | 'dev-mode'
+  | 'vpn-power'
+  | 'vpn-provider'
+  | 'vpn-custom'
+  | 'vpn-check'
+  | 'tor-window'
+  | 'tor-newnym'
+  | 'tor-exit'
+  | 'tor-retry'
+  | 'bookmark'
+  | 'print'
+  | 'default-browser'
+  | 'update'
+
+interface BrowserAPI {
+  incognito: boolean
+  tor: boolean
+  platform: string
+  newTab(url?: string): void
+  closeTab(id: number): void
+  selectTab(id: number): void
+  navigate(input: string): void
+  back(): void
+  forward(): void
+  reload(): void
+  stop(): void
+  openOverlay(): Promise<Snapshot[]>
+  closeOverlay(): void
+  tool(name: ToolName, arg?: string | number): void
+  getEnvironments(): Promise<EnvGroupData[]>
+  saveEnvironments(groups: EnvGroupData[]): void
+  toastAction(id: string): void
+  suggest(text: string): Promise<{ url: string; title: string }[]>
+  bookmarks(text: string): Promise<{ url: string; title: string; folder: string }[]>
+  removeBookmark(url: string): void
+  passwords(): Promise<PasswordList>
+  passwordAction(action: 'reveal' | 'copy' | 'remove' | 'import' | 'export', id?: string): Promise<string | boolean | null>
+  importSources(): Promise<string[]>
+  importFrom(name: string): Promise<{ bookmarks: number; history: number } | null>
+  tabMenu(id: number): void
+  find(text: string, forward: boolean, findNext: boolean): void
+  stopFind(): void
+  onFindResult(cb: (active: number, matches: number) => void): void
+  onState(cb: (state: UIState) => void): void
+  onCommand(cb: (cmd: UICommand) => void): void
+  onToast(cb: (text: string, action?: { id: string; label: string }, duration?: number) => void): void
+}
+
+interface Window {
+  browser: BrowserAPI
+}
+
+interface TorHop {
+  ip: string
+  country: string // iki harfli ülke kodu
+}
+
+interface TorInfo {
+  status: 'off' | 'downloading' | 'starting' | 'on' | 'error'
+  progress: number // indirme ya da bağlanma yüzdesi
+  step: string // şu anki adım (Türkçe)
+  exitCountry: string // seçilen çıkış ülkesi, boşsa otomatik
+  circuit: TorHop[] // giriş, orta, çıkış
+  exitIp: string
+  error: string
+}
+
+interface PasswordList {
+  available: boolean // sistem anahtarlığı kullanılabiliyor mu
+  items: { id: string; host: string; username: string }[]
+}
+
+interface UpdateInfo {
+  version: string // çalışan sürüm
+  status: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'downloaded' | 'error'
+  latest: string
+}

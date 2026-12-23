@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: crx:; style-src 'self' 'unsafe-inline'; font-src 'self'" />
+    <title>Hafif</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="layout-top">
+    <!-- Arka plan: açık sitenin renginde ışık -->
+    <div id="ambient"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
+    <div id="grain"></div>
+    <div id="dragstrip"></div>
+
+    <!-- Sayfanın oturduğu alan (sayfa bunun üstünde çizilir) -->
+    <div id="stage">
+      <div id="device-label">
+        <span id="device-name"></span>
+        <button class="chip" data-tool="device" data-arg="off">Kapat</button>
+      </div>
+    </div>
+    <div id="split-ring"></div>
+
+    <!-- Paneller açıkken sayfanın bulanık görüntüsü -->
+    <div id="snapshots"></div>
+    <div id="scrim"></div>
+
+    <aside id="chrome" class="glass">
+      <div id="lights"></div>
+
+      <div id="nav">
+        <button id="back" class="icon-btn" title="Geri">
+          <svg viewBox="0 0 16 16"><path d="M12.5 8H3.5M7.5 4 3.5 8l4 4" /></svg>
+        </button>
+        <button id="forward" class="icon-btn" title="İleri">
+          <svg viewBox="0 0 16 16"><path d="M3.5 8h9M8.5 4l4 4-4 4" /></svg>
+        </button>
+        <button id="reload" class="icon-btn" title="Yenile">
+          <svg class="i-reload" viewBox="0 0 16 16"><path d="M12.8 8a4.8 4.8 0 1 1-1.4-3.4M12.8 3v2.4h-2.4" /></svg>
+          <svg class="i-stop" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg>
+        </button>
+      </div>
+
+      <button id="omni" title="Ara ya da adres yaz (⌘L)">
+        <span id="omni-icon">
+          <svg class="i-secure" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>
+          <svg class="i-insecure" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" /><path d="M8 5.5V8.5M8 10.6v.1" /></svg>
+          <svg class="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3 3" /></svg>
+        </span>
+        <span id="omni-host"></span><span id="omni-path"></span>
+        <span id="progress"></span>
+      </button>
+      <button id="star" title="Yer imi ekle (⌘D)"><svg viewBox="0 0 16 16"><path d="m8 2.3 1.7 3.6 3.9.5-2.9 2.7.8 3.9L8 11.1 4.5 13l.8-3.9-2.9-2.7 3.9-.5z" /></svg></button>
+
+      <div id="find" hidden>
+        <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3 3" /></svg>
+        <input id="find-q" spellcheck="false" autocomplete="off" placeholder="Sayfada bul" />
+        <span id="find-count"></span>
+        <button class="icon-btn" id="find-prev" title="Önceki (⇧↵)"><svg viewBox="0 0 16 16"><path d="m4 10 4-4 4 4" /></svg></button>
+        <button class="icon-btn" id="find-next" title="Sonraki (↵)"><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" /></svg></button>
+        <button class="icon-btn" id="find-close" title="Kapat (Esc)"><svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg></button>
+      </div>
+
+      <div id="env"></div>
+
+      <div id="tabs-head"><span>Sekmeler</span><span id="tab-count"></span></div>
+      <div id="tabs"></div>
+
+      <div id="tail">
+        <span id="incognito-badge">
+          <svg viewBox="0 0 16 16"><path d="M2 7.5h12M4 7.5l1.2-4h5.6l1.2 4" /><circle cx="5" cy="11" r="2" /><circle cx="11" cy="11" r="2" /><path d="M7 11h2" /></svg>
+          Gizli
+        </span>
+        <span id="tor-badge"><svg viewBox="0 0 16 16"><path d="M8 2.2c.4 1.3 1.6 1.9 1.6 1.9 2 .9 3.6 2.8 3.6 5.2A5.2 5.2 0 0 1 8 14.5a5.2 5.2 0 0 1-5.2-5.2c0-2.4 1.6-4.3 3.6-5.2 0 0 1.2-.6 1.6-1.9z" /><path d="M8 6.2c-1.6.5-2.7 1.7-2.7 3.2 0 1.6 1.2 2.9 2.7 2.9s2.7-1.3 2.7-2.9c0-1.5-1.1-2.7-2.7-3.2z" /><path d="M8 8.6v3.7" /></svg>Tor</span>
+        <button id="tor-btn" title="Tor devresi">
+          <svg viewBox="0 0 16 16"><path d="M8 2.2c.4 1.3 1.6 1.9 1.6 1.9 2 .9 3.6 2.8 3.6 5.2A5.2 5.2 0 0 1 8 14.5a5.2 5.2 0 0 1-5.2-5.2c0-2.4 1.6-4.3 3.6-5.2 0 0 1.2-.6 1.6-1.9z" /><path d="M8 6.2c-1.6.5-2.7 1.7-2.7 3.2 0 1.6 1.2 2.9 2.7 2.9s2.7-1.3 2.7-2.9c0-1.5-1.1-2.7-2.7-3.2z" /><path d="M8 8.6v3.7" /></svg>
+          <span id="tor-label"></span>
+        </button>
+        <button id="vpn-btn" title="VPN (⌥⌘V)">
+          <svg viewBox="0 0 16 16"><path d="M13.6 7.2A5.8 5.8 0 1 0 7.3 13.8" /><path d="M2.4 8h7M8 2.2c-1.9 2.1-2 8.6-.4 11.3M8 2.2c1.3 1.4 1.8 3.8 1.8 6" /><rect x="10" y="10.6" width="4.6" height="3.4" rx=".8" /><path d="M11 10.6v-.9a1.3 1.3 0 0 1 2.6 0v.9" /></svg>
+          <span id="vpn-label"></span>
+        </button>
+        <button id="kalkan-btn" title="Kalkan: reklam ve izleyici engelleyici">
+          <svg class="i-on" viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4.1c0 3.1-2.1 5.5-5 6.5-2.9-1-5-3.4-5-6.5V3.6z" /><path d="m5.7 8 1.6 1.6 3-3.2" /></svg>
+          <svg class="i-off" viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4.1c0 3.1-2.1 5.5-5 6.5-2.9-1-5-3.4-5-6.5V3.6z" /><path d="m3 3 10 10" /></svg>
+          <span id="kalkan-count"></span>
+        </button>
+        <browser-action-list id="actions" alignment="bottom left"></browser-action-list>
+        <button id="tools-btn" class="icon-btn" title="Araçlar (⌘E)">
+          <svg viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h10" /><circle cx="6" cy="4.5" r="1.4" fill="currentColor" /><circle cx="10.5" cy="8" r="1.4" fill="currentColor" /><circle cx="5" cy="11.5" r="1.4" fill="currentColor" /></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Komut paneli: adres, arama, sekmeler -->
+    <div id="palette" class="panel glass-strong" hidden>
+      <div class="q">
+        <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3 3" /></svg>
+        <input id="q" spellcheck="false" autocomplete="off" placeholder="Ara ya da adres yaz" />
+      </div>
+      <div id="results"></div>
+    </div>
+
+    <!-- Kalkan paneli -->
+    <div id="kalkan" class="panel glass-strong" hidden>
+      <div class="kalkan-head">
+        <div class="shield"><svg viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4.1c0 3.1-2.1 5.5-5 6.5-2.9-1-5-3.4-5-6.5V3.6z" /><path d="m5.7 8 1.6 1.6 3-3.2" /></svg></div>
+        <div>
+          <div class="kalkan-title">Kalkan</div>
+          <div class="kalkan-host" id="kalkan-host"></div>
+        </div>
+      </div>
+      <div class="kalkan-stat">
+        <span id="kalkan-big">0</span>
+        <span id="kalkan-caption">reklam ve izleyici bu sayfada engellendi</span>
+      </div>
+      <div class="row static">
+        Bu sitede
+        <span class="seg" id="kalkan-site-seg"><button data-v="on">Açık</button><button data-v="off">Kapalı</button></span>
+      </div>
+      <div class="row static">
+        Tüm sitelerde
+        <span class="seg" id="kalkan-all-seg"><button data-v="on">Açık</button><button data-v="off">Kapalı</button></span>
+      </div>
+      <p class="hint" id="kalkan-hint">EasyList, EasyPrivacy ve uBlock Origin listeleri. Haftada bir kendiliğinden güncellenir.</p>
+    </div>
+
+    <!-- VPN paneli -->
+    <div id="vpn" class="panel glass-strong" hidden>
+      <div class="vpn-hero">
+        <canvas id="vpn-map"></canvas>
+        <div class="vpn-hero-text">
+          <div class="vpn-state"><i></i><span id="vpn-sub"></span></div>
+          <div id="vpn-place"></div>
+          <div id="vpn-ip"></div>
+        </div>
+      </div>
+      <div class="vpn-stats" id="vpn-stats">
+        <div><span>Süre</span><b id="vpn-time">0:00:00</b></div>
+        <div><span>Gecikme</span><b id="vpn-latency">–</b></div>
+        <div><span>Veri merkezi</span><b id="vpn-colo">–</b></div>
+      </div>
+      <div class="vpn-actions">
+        <button id="vpn-power"><svg viewBox="0 0 16 16"><path d="M8 2.2v5.3" /><path d="M4.6 4.3a5 5 0 1 0 6.8 0" /></svg><span id="vpn-power-label">Bağlan</span></button>
+        <button id="vpn-off">Kapat</button>
+      </div>
+      <div class="row static">
+        Sağlayıcı
+        <span class="seg" id="vpn-provider-seg"><button data-v="warp">Cloudflare WARP</button><button data-v="custom">Kendi proxy'm</button></span>
+      </div>
+      <div id="vpn-custom">
+        <input id="vpn-custom-input" spellcheck="false" autocomplete="off" placeholder="socks5://sunucu.com:1080" />
+        <button id="vpn-custom-save">Kaydet</button>
+      </div>
+      <div id="vpn-help" hidden></div>
+      <p class="hint" id="vpn-hint">Tarayıcının bütün trafiği, DNS dahil, tünelden geçer. Bağlantı koparsa sayfalar açılmaz; gerçek IP adresin sızmaz.</p>
+    </div>
+
+    <!-- Tor paneli -->
+    <div id="torp" class="panel glass-strong" hidden>
+      <div class="vpn-hero">
+        <canvas id="tor-map"></canvas>
+        <div class="vpn-hero-text">
+          <div class="vpn-state"><i></i><span id="tor-sub"></span></div>
+          <div id="tor-place"></div>
+          <div id="tor-ip"></div>
+        </div>
+      </div>
+      <div id="tor-progress"><div></div></div>
+      <ol id="tor-hops">
+        <li><b>1</b><span>Giriş</span><em></em><code></code></li>
+        <li><b>2</b><span>Orta</span><em></em><code></code></li>
+        <li><b>3</b><span>Çıkış</span><em></em><code></code></li>
+      </ol>
+      <div class="vpn-actions">
+        <button id="tor-new"><svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.6h-2.6" /></svg><span id="tor-new-label">Yeni kimlik</span></button>
+      </div>
+      <div class="row static">
+        Çıkış ülkesi
+        <select id="tor-exit"><option value="">Otomatik</option><option value="DE">Almanya</option><option value="NL">Hollanda</option><option value="SE">İsveç</option><option value="CH">İsviçre</option><option value="FR">Fransa</option><option value="GB">Birleşik Krallık</option><option value="FI">Finlandiya</option><option value="AT">Avusturya</option><option value="RO">Romanya</option><option value="US">ABD</option><option value="CA">Kanada</option></select>
+      </div>
+      <p class="hint">Bu pencere kapanınca geçmiş ve çerezler silinir. Bir hesaba giriş yaparsan site seni tanır.</p>
+    </div>
+
+    <!-- Şifreler paneli -->
+    <div id="pw" class="panel glass-strong" hidden>
+      <div class="kalkan-head">
+        <div class="shield pw-mark"><svg viewBox="0 0 16 16"><circle cx="5.5" cy="10.5" r="2.8" /><path d="m7.5 8.5 5.5-5.5M11 5l1.5 1.5M9.5 6.5 11 8" /></svg></div>
+        <div>
+          <div class="kalkan-title">Şifreler</div>
+          <div class="kalkan-host" id="pw-sub"></div>
+        </div>
+      </div>
+      <div class="pw-search"><input id="pw-q" spellcheck="false" autocomplete="off" placeholder="Site ya da kullanıcı adı ara" /></div>
+      <div id="pw-list"></div>
+      <div class="pw-foot">
+        <button id="pw-import">CSV'den içe aktar</button>
+        <button id="pw-export">CSV olarak dışa aktar</button>
+      </div>
+      <p class="hint" id="pw-hint">Şifreler sistem anahtarlığıyla şifrelenir. Bir siteye giriş yapınca Hafif kaydetmeyi sorar; giriş alanına tıklayınca kayıtlı hesapları gösterir.</p>
+    </div>
+
+    <!-- Aktarma paneli -->
+    <div id="imp" class="panel glass-strong" hidden>
+      <div class="kalkan-head">
+        <div class="shield imp-mark"><svg viewBox="0 0 16 16"><path d="M8 2.5v7M5 6.8 8 9.8l3-3M3 11.5v1.5h10v-1.5" /></svg></div>
+        <div>
+          <div class="kalkan-title">Başka tarayıcıdan aktar</div>
+          <div class="kalkan-host">Yer imleri ve geçmiş</div>
+        </div>
+      </div>
+      <div id="imp-list"></div>
+      <div class="sec">Şifreler</div>
+      <p class="hint">Chrome'da <b>chrome://password-manager/settings</b> adresinden "Şifreleri dışa aktar" ile bir CSV dosyası al, sonra buradan içe aktar. Edge ve Brave'de de aynı ayar var.</p>
+      <div class="pw-foot"><button id="imp-pw">Şifre dosyasını seç</button></div>
+    </div>
+
+    <!-- Araçlar paneli -->
+    <div id="tools" class="panel glass-strong" hidden>
+      <div id="tools-main">
+        <div class="sec">Bu sayfa</div>
+        <button class="row" data-tool="shot-visible">
+          <svg viewBox="0 0 16 16"><path d="M2.5 5.5v-2h2M11.5 3.5h2v2M13.5 10.5v2h-2M4.5 12.5h-2v-2" /><circle cx="8" cy="8" r="2" /></svg>
+          Ekran görüntüsü <span class="keys"><i>⇧</i><i>⌘</i><i>S</i></span>
+        </button>
+        <button class="row" data-tool="shot-full">
+          <svg viewBox="0 0 16 16"><rect x="4" y="1.8" width="8" height="12.4" rx="1.5" /><path d="M6 5h4M6 8h4M6 11h2" /></svg>
+          Tam sayfa görüntüsü
+        </button>
+        <button class="row" data-tool="split">
+          <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5" /><path d="M8 3v10" /></svg>
+          <span id="split-label">Bölünmüş ekran</span> <span class="keys"><i>⌘</i><i>\</i></span>
+        </button>
+        <div class="row static dev-only">
+          <svg viewBox="0 0 16 16"><rect x="4.5" y="1.8" width="7" height="12.4" rx="1.6" /><path d="M7.2 12h1.6" /></svg>
+          Cihaz önizleme
+          <span class="seg" id="device-seg">
+            <button data-tool="device" data-arg="phone">Telefon</button><button data-tool="device" data-arg="tablet">Tablet</button>
+          </span>
+        </div>
+        <button class="row danger dev-only" data-tool="clear-site">
+          <svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
+          Site verisini temizle <span id="clear-host" class="dim"></span>
+        </button>
+
+        <div class="sec dev-only">Ortam <button class="link" id="env-edit-btn">Düzenle</button></div>
+        <div id="tools-env" class="dev-only"></div>
+
+        <div class="sec">Sekmeler <span id="sleep-count"></span></div>
+        <button class="row" data-tool="reopen">
+          <svg viewBox="0 0 16 16"><path d="M3.5 6.5h6.5a3 3 0 0 1 0 6H6M3.5 6.5 6 4M3.5 6.5 6 9" /></svg>
+          Kapatılan sekmeyi geri aç <span class="keys"><i>⇧</i><i>⌘</i><i>T</i></span>
+        </button>
+        <div class="row static">
+          <svg viewBox="0 0 16 16"><path d="M12.5 9.5A5 5 0 0 1 6.5 3.5a5 5 0 1 0 6 6z" /></svg>
+          Sekme uyutma
+          <span class="seg" id="sleep-seg">
+            <button data-arg="0">Kapalı</button><button data-arg="15">15 dk</button><button data-arg="30">30 dk</button><button data-arg="60">1 sa</button>
+          </span>
+        </div>
+
+        <div class="sec">Veriler</div>
+        <button class="row" data-open="passwords">
+          <svg viewBox="0 0 16 16"><circle cx="5.5" cy="10.5" r="2.8" /><path d="m7.5 8.5 5.5-5.5M11 5l1.5 1.5M9.5 6.5 11 8" /></svg>
+          Şifreler <span class="keys"><i>⌥</i><i>⌘</i><i>P</i></span>
+        </button>
+        <button class="row" data-open="import">
+          <svg viewBox="0 0 16 16"><path d="M8 2.5v7M5 6.8 8 9.8l3-3M3 11.5v1.5h10v-1.5" /></svg>
+          Başka tarayıcıdan aktar
+        </button>
+        <button class="row" data-tool="print">
+          <svg viewBox="0 0 16 16"><path d="M4.5 6V2.5h7V6M4.5 11.5h-2v-5h11v5h-2M4.5 9.5h7v4h-7z" /></svg>
+          Yazdır <span class="keys"><i>⌘</i><i>P</i></span>
+        </button>
+
+        <div class="sec">Hafif</div>
+        <button class="row" data-tool="default-browser" id="default-row">
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" /><path d="m5.6 8.2 1.6 1.6 3.2-3.4" /></svg>
+          <span id="default-label">Varsayılan tarayıcı yap</span>
+        </button>
+        <button class="row" data-tool="update">
+          <svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.6h-2.6" /></svg>
+          Güncellemeleri denetle <span class="dim grow"></span><span class="dim" id="version-label"></span>
+        </button>
+
+        <div class="sec">Pencere</div>
+        <button class="row" data-tool="incognito">
+          <svg viewBox="0 0 16 16"><path d="M2 7.5h12M4 7.5l1.2-4h5.6l1.2 4" /><circle cx="5" cy="11" r="2" /><circle cx="11" cy="11" r="2" /></svg>
+          Gizli pencere <span class="keys"><i>⇧</i><i>⌘</i><i>N</i></span>
+        </button>
+        <button class="row" data-tool="tor-window">
+          <svg viewBox="0 0 16 16"><path d="M8 2.2c.4 1.3 1.6 1.9 1.6 1.9 2 .9 3.6 2.8 3.6 5.2A5.2 5.2 0 0 1 8 14.5a5.2 5.2 0 0 1-5.2-5.2c0-2.4 1.6-4.3 3.6-5.2 0 0 1.2-.6 1.6-1.9z" /><path d="M8 6.2c-1.6.5-2.7 1.7-2.7 3.2 0 1.6 1.2 2.9 2.7 2.9s2.7-1.3 2.7-2.9c0-1.5-1.1-2.7-2.7-3.2z" /><path d="M8 8.6v3.7" /></svg>
+          Tor penceresi <span class="keys"><i>⌥</i><i>⇧</i><i>⌘</i><i>N</i></span>
+        </button>
+        <button class="row dev-only" data-tool="devtools">
+          <svg viewBox="0 0 16 16"><path d="m5 4-3 4 3 4M11 4l3 4-3 4" /></svg>
+          Geliştirici araçları <span class="keys"><i>⌥</i><i>⌘</i><i>I</i></span>
+        </button>
+        <div class="row static">
+          <svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 6h12" /></svg>
+          Sekmeler
+          <span class="seg" id="layout-seg">
+            <button data-layout="top">Üstte</button><button data-layout="side">Yanda</button>
+          </span>
+        </div>
+        <div class="row static">
+          <svg viewBox="0 0 16 16"><path d="m5 4-3 4 3 4M11 4l3 4-3 4M9.2 3l-2.4 10" /></svg>
+          Geliştirici modu
+          <span class="seg" id="dev-seg">
+            <button data-v="on">Açık</button><button data-v="off">Kapalı</button>
+          </span>
+        </div>
+      </div>
+
+      <div id="env-editor" hidden>
+        <div class="sec">Ortamlar</div>
+        <p class="hint">Aynı projenin farklı adreslerini gir. O adreslerden birindeyken tek tıkla diğerine geçersin; sayfa yolu korunur.</p>
+        <div id="env-groups"></div>
+        <div class="editor-actions">
+          <button class="chip" id="env-add">Proje ekle</button>
+          <span class="grow"></span>
+          <button class="chip" id="env-cancel">Vazgeç</button>
+          <button class="chip primary" id="env-save">Kaydet</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="glass-strong" hidden><span id="toast-text"></span><button id="toast-action" class="chip"></button></div>
+
+    <script src="vpn-map.js"></script>
+    <script src="../dist/ui.js"></script>
+  </body>
+</html>

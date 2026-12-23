@@ -1,0 +1,43 @@
+# Sürüm: "v0.1.0" gibi bir etiket gönderilince üç sistem için kurulum paketleri derlenir
+# ve GitHub Releases'a yüklenir. Hafif'in otomatik güncellemesi buradan okur.
+name: Sürüm
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Sürüm sayfasını aç
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sürümü oluştur (varsa dokunma)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --title "Hafif ${GITHUB_REF_NAME#v}" --notes "Kurulum dosyaları aşağıda. macOS sürümü imzasızdır; ilk açılışta Sistem Ayarları › Gizlilik ve Güvenlik › Yine de Aç adımı gerekir."
+
+  build:
+    name: Derle (${{ matrix.os }})
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Derle ve yükle
+        run: npm run release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

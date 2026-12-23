@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hafif: sade ve hızlı bir tarayıcı</title>
+    <meta name="description" content="Eklentiler, gizli pencere ve geliştirici araçları. Reklam engelleyici, VPN ve Tor içinde. Geri kalan her şey dışarıda." />
+    <meta property="og:title" content="Hafif" />
+    <meta property="og:description" content="Tarayıcı dediğin bu kadar. Eklentiler, gizli pencere, geliştirici araçları; reklam engelleyici, VPN ve Tor içinde." />
+    <meta property="og:image" content="img/sayfa.webp" />
+    <link rel="icon" href="favicon.png" />
+    <style>
+      /* Instrument Sans (OFL), değişken: kalınlık 400–700, genişlik 75–100. Sayfanın içinde, dışarıya istek yok. */
+      @font-face {
+        font-family: 'Instrument Sans';
+        font-style: normal;
+        font-display: swap;
+        font-weight: 400 700;
+        font-stretch: 75% 100%;
+        src: url(fonts/instrument-sans-latin-ext-standard-normal.woff2) format('woff2-variations');
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+      @font-face {
+        font-family: 'Instrument Sans';
+        font-style: normal;
+        font-display: swap;
+        font-weight: 400 700;
+        font-stretch: 75% 100%;
+        src: url(fonts/instrument-sans-latin-standard-normal.woff2) format('woff2-variations');
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+
+      :root {
+        --night: #0d0e14;
+        --panel: #15171f;
+        --line: rgba(255, 255, 255, 0.09);
+        --text: #eef0f5;
+        --muted: #9aa0b1;
+        --faint: #6c7284;
+        --violet: #6a4cf0;
+        --blue: #2f6ee0;
+        --ember: #e0683f;
+        --radius: 14px;
+        --wrap: 1160px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background: var(--night);
+        color: var(--text);
+        font: 400 17px/1.6 'Instrument Sans', system-ui, sans-serif;
+        font-stretch: 100%;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      img,
+      video {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+
+      a {
+        color: inherit;
+      }
+
+      a:focus-visible,
+      button:focus-visible {
+        outline: 2px solid #9db0ff;
+        outline-offset: 3px;
+        border-radius: 6px;
+      }
+
+      .wrap {
+        width: min(var(--wrap), 100% - 48px);
+        margin: 0 auto;
+      }
+
+      /* Başlıklar: aynı ailenin dar kesimi */
+      h1,
+      h2,
+      h3 {
+        font-stretch: 75%;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        margin: 0;
+      }
+
+      h1 {
+        font-size: clamp(56px, 8.4vw, 112px);
+        line-height: 0.92;
+      }
+
+      h2 {
+        font-size: clamp(38px, 4.6vw, 60px);
+        line-height: 1;
+      }
+
+      h3 {
+        font-size: 26px;
+        line-height: 1.1;
+      }
+
+      p {
+        margin: 0;
+      }
+
+      /* ---------- Üst çubuk ---------- */
+
+      .top {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: rgba(13, 14, 20, 0.72);
+        backdrop-filter: blur(16px);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .top .wrap {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 60px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+        font-size: 18px;
+        text-decoration: none;
+      }
+
+      .brand img {
+        width: 30px;
+        height: 30px;
+      }
+
+      .top nav {
+        display: flex;
+        gap: 4px;
+      }
+
+      .top nav a {
+        padding: 6px 12px;
+        border-radius: 6px;
+        color: var(--muted);
+        font-size: 15px;
+        text-decoration: none;
+      }
+
+      .top nav a:hover {
+        background: rgba(255, 255, 255, 0.07);
+        color: var(--text);
+      }
+
+      /* ---------- Giriş ---------- */
+
+      .hero {
+        position: relative;
+        padding: 96px 0 40px;
+        overflow: hidden;
+      }
+
+      .hero .copy {
+        max-width: 640px;
+      }
+
+      .lede {
+        margin-top: 28px;
+        max-width: 34em;
+        color: var(--muted);
+        font-size: 20px;
+        line-height: 1.55;
+      }
+
+      .lede b {
+        color: var(--text);
+        font-weight: 500;
+      }
+
+      .cta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 36px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        height: 48px;
+        padding: 0 22px;
+        border-radius: 8px;
+        font-size: 16px;
+        font-weight: 600;
+        text-decoration: none;
+        transition: background 0.15s, filter 0.15s;
+      }
+
+      .btn svg {
+        width: 18px;
+        height: 18px;
+      }
+
+      .btn.primary {
+        background: #f3f4f7;
+        color: #0d0e14;
+      }
+
+      .btn.primary:hover {
+        background: #fff;
+      }
+
+      .btn.ghost {
+        background: rgba(255, 255, 255, 0.07);
+        box-shadow: inset 0 0 0 1px var(--line);
+        color: var(--text);
+      }
+
+      .btn.ghost:hover {
+        background: rgba(255, 255, 255, 0.11);
+      }
+
+      .small {
+        margin-top: 14px;
+        color: var(--faint);
+        font-size: 14px;
+      }
+
+      .small a {
+        color: var(--muted);
+      }
+
+      /* Ekran görüntüsünün arkasındaki ortam ışığı: Hafif'in kendi arayüzündeki gibi */
+      .stage {
+        position: relative;
+        margin-top: 72px;
+      }
+
+      .glow {
+        position: absolute;
+        inset: -12% -8% -18%;
+        z-index: 0;
+        filter: blur(70px);
+        opacity: 0.75;
+        background:
+          radial-gradient(38% 46% at 18% 30%, var(--violet), transparent 70%),
+          radial-gradient(34% 44% at 84% 36%, var(--blue), transparent 70%),
+          radial-gradient(36% 40% at 52% 96%, var(--ember), transparent 70%);
+        animation: drift 22s ease-in-out infinite alternate;
+      }
+
+      @keyframes drift {
+        to {
+          transform: translate3d(2%, -3%, 0) scale(1.04);
+          filter: blur(70px) hue-rotate(-24deg);
+        }
+      }
+
+      .frame {
+        position: relative;
+        z-index: 1;
+        border-radius: var(--radius);
+        overflow: hidden;
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 40px 120px rgba(0, 0, 0, 0.55);
+        background: #000;
+      }
+
+      /* ---------- Var / yok ---------- */
+
+      section {
+        padding: 120px 0 0;
+      }
+
+      .intro {
+        max-width: 36em;
+        margin-top: 20px;
+        color: var(--muted);
+        font-size: 19px;
+      }
+
+      .ledger {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0 64px;
+        margin-top: 56px;
+        border-top: 1px solid var(--line);
+      }
+
+      .ledger h3 {
+        padding: 22px 0 10px;
+        font-size: 18px;
+        font-stretch: 100%;
+        font-weight: 600;
+        color: var(--muted);
+        letter-spacing: 0;
+      }
+
+      .ledger ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .ledger li {
+        display: flex;
+        align-items: baseline;
+        gap: 14px;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--line);
+        font-size: clamp(22px, 2.3vw, 30px);
+        font-stretch: 75%;
+        font-weight: 500;
+        line-height: 1.15;
+      }
+
+      .ledger li small {
+        margin-left: auto;
+        color: var(--faint);
+        font-size: 15px;
+        font-stretch: 100%;
+        font-weight: 400;
+        text-align: right;
+      }
+
+      .ledger .out li {
+        color: var(--faint);
+        text-decoration: line-through;
+        text-decoration-thickness: 2px;
+        text-decoration-color: rgba(224, 104, 63, 0.75);
+      }
+
+      /* ---------- Özellik satırları ---------- */
+
+      .feature {
+        display: grid;
+        grid-template-columns: 5fr 7fr;
+        gap: 56px;
+        align-items: center;
+      }
+
+      .feature.flip {
+        grid-template-columns: 7fr 5fr;
+      }
+
+      .feature.flip .text {
+        order: 2;
+      }
+
+      .feature .text p {
+        margin-top: 18px;
+        color: var(--muted);
+        font-size: 18px;
+      }
+
+      kbd {
+        display: inline-block;
+        min-width: 26px;
+        padding: 1px 7px;
+        border-radius: 5px;
+        background: rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+        color: var(--text);
+        font: 500 15px 'Instrument Sans', system-ui, sans-serif;
+        text-align: center;
+      }
+
+      .shot {
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 24px 70px rgba(0, 0, 0, 0.45);
+      }
+
+      /* ---------- Gizlilik ---------- */
+
+      .trio {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 28px;
+        margin-top: 56px;
+      }
+
+      .trio article {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .trio .media {
+        aspect-ratio: 440 / 560;
+        display: grid;
+        place-items: center;
+        border-radius: 12px;
+        background: var(--panel);
+        box-shadow: inset 0 0 0 1px var(--line);
+        overflow: hidden;
+      }
+
+      .trio .media img,
+      .trio .media video {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top center;
+      }
+
+
+      .trio p {
+        margin-top: 10px;
+        color: var(--muted);
+        font-size: 16.5px;
+      }
+
+      .tag {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 2px 8px;
+        border-radius: 5px;
+        vertical-align: 4px;
+        font-size: 13px;
+        font-stretch: 100%;
+        font-weight: 600;
+        letter-spacing: 0;
+      }
+
+      .tag.green {
+        background: #1f8f57;
+        color: #fff;
+      }
+
+      .tag.blue {
+        background: #2d63d8;
+        color: #fff;
+      }
+
+      .tag.purple {
+        background: #7c3fb8;
+        color: #fff;
+      }
+
+      /* ---------- Geliştiriciler ---------- */
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 40px 28px;
+        margin-top: 56px;
+      }
+
+      .grid figure {
+        margin: 0;
+      }
+
+      .grid figcaption {
+        margin-top: 14px;
+        color: var(--muted);
+        font-size: 16px;
+      }
+
+      .grid figcaption b {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      /* ---------- İndir ---------- */
+
+      .download {
+        padding-bottom: 40px;
+      }
+
+      .platforms {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        margin-top: 56px;
+        border-top: 1px solid var(--line);
+      }
+
+      .platforms > div {
+        padding: 28px 28px 32px 0;
+      }
+
+      .platforms > div + div {
+        padding-left: 28px;
+        border-left: 1px solid var(--line);
+      }
+
+      .platforms h3 {
+        font-size: 34px;
+      }
+
+      .platforms .req {
+        margin-top: 6px;
+        color: var(--faint);
+        font-size: 15px;
+      }
+
+      .platforms .btns {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 22px 0 20px;
+      }
+
+      .platforms .btn {
+        height: 42px;
+        padding: 0 16px;
+        font-size: 15px;
+      }
+
+      .platforms .here {
+        box-shadow: inset 0 0 0 2px #f3f4f7;
+      }
+
+      .platforms ol,
+      .platforms p.note {
+        margin: 0;
+        padding-left: 20px;
+        color: var(--muted);
+        font-size: 15px;
+        line-height: 1.55;
+      }
+
+      .platforms p.note {
+        padding-left: 0;
+      }
+
+      .platforms li + li {
+        margin-top: 6px;
+      }
+
+      footer {
+        margin-top: 100px;
+        padding: 32px 0 48px;
+        border-top: 1px solid var(--line);
+        color: var(--faint);
+        font-size: 14px;
+      }
+
+      footer .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 32px;
+        justify-content: space-between;
+      }
+
+      @media (max-width: 900px) {
+        .top nav a:not(:last-child) {
+          display: none;
+        }
+        .hero {
+          padding-top: 64px;
+        }
+        .ledger,
+        .feature,
+        .feature.flip,
+        .trio,
+        .grid,
+        .platforms {
+          grid-template-columns: 1fr;
+        }
+        .feature.flip .text {
+          order: 0;
+        }
+        .feature {
+          gap: 28px;
+        }
+        .platforms > div + div {
+          padding-left: 0;
+          border-left: 0;
+          border-top: 1px solid var(--line);
+        }
+        section {
+          padding-top: 88px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        .glow {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="#"><img src="favicon.png" alt="" />Hafif</a>
+        <nav>
+          <a href="#ozellikler">Özellikler</a>
+          <a href="#gizlilik">Gizlilik</a>
+          <a href="#gelistirici">Geliştiriciler</a>
+          <a href="#indir">İndir</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div class="hero">
+        <div class="wrap">
+          <div class="copy">
+            <h1>Tarayıcı dediğin bu kadar.</h1>
+            <p class="lede">
+              Hafif; <b>eklentiler</b>, <b>gizli pencere</b> ve <b>geliştirici araçlarıyla</b> gelen bir masaüstü tarayıcı. Reklam engelleyici, VPN ve Tor da içinde. Gerisi kapıda kalıyor.
+            </p>
+            <div class="cta">
+              <a class="btn primary" id="hero-download" href="#indir">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+                <span id="hero-download-label">Hafif'i indir</span>
+              </a>
+              <a class="btn ghost" href="https://github.com/OlguD/light">Kaynak kodu</a>
+            </div>
+            <p class="small" id="hero-note">Ücretsiz ve açık kaynak. macOS, Windows ve Linux için.</p>
+          </div>
+
+          <div class="stage">
+            <div class="glow" aria-hidden="true"></div>
+            <div class="frame">
+              <img src="img/sayfa.webp" width="1600" height="1042" alt="Hafif'te açık bir blog sayfası: koyu cam araç çubuğu, sitenin rengini alan arka plan ve Kalkan'ın 6 engellenen istek sayacı" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section id="ozellikler">
+        <div class="wrap">
+          <h2>İçinde olanlar, olmayanlar</h2>
+          <p class="intro">Hafif, her gün gerçekten kullanılan özelliklerden yapıldı. Kullanılmayanlar eklenmedi; bellek ve dikkat onlara harcanmıyor.</p>
+          <div class="ledger">
+            <div>
+              <h3>Var</h3>
+              <ul>
+                <li>Chrome eklentileri <small>Web Mağazası'ndan</small></li>
+                <li>Gizli pencere</li>
+                <li>Geliştirici araçları <small>DevTools, JSON, cihaz önizleme</small></li>
+                <li>Reklam ve izleyici engelleyici <small>varsayılan açık</small></li>
+                <li>VPN ve Tor penceresi</li>
+                <li>Şifre yöneticisi ve yer imleri</li>
+                <li>Sekme uyutma ve oturumu geri yükleme</li>
+              </ul>
+            </div>
+            <div class="out">
+              <h3>Yok</h3>
+              <ul>
+                <li>Hesap açma zorunluluğu</li>
+                <li>Haber akışı ve sponsorlu kutucuklar</li>
+                <li>Yapay zekâ kenar çubuğu</li>
+                <li>Kripto cüzdanı</li>
+                <li>Alışveriş ve kupon önerileri</li>
+                <li>Kullanım verisi toplama</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap feature">
+          <div class="text">
+            <h2>Her şey tek kutuda</h2>
+            <p><kbd>⌘</kbd> <kbd>K</kbd> ile açılan kutuda adres yazarsın, arama yaparsın, açık bir sekmeye atlarsın. Yer imlerin ve geçmişin de aynı yerde; Chrome, Brave, Edge ya da Arc'tan tek tıkla gelir.</p>
+          </div>
+          <img class="shot" src="img/komut-paneli.webp" width="1600" height="1042" loading="lazy" alt="Komut paneli: 'git' yazınca Google araması, GitHub yer imi ve geçmişteki GitHub sayfaları listeleniyor" />
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap feature flip">
+          <div class="text">
+            <h2>Yeni sekme, sana göre</h2>
+            <p>En sık girdiğin siteler ve altında küçük bir özet: bu hafta kaç reklam ve izleyici engellendi, ne kadar veri indirilmedi, uyuyan sekmeler ne kadar bellek boşalttı.</p>
+          </div>
+          <img class="shot" src="img/yeni-sekme.webp" width="1600" height="1042" loading="lazy" alt="Yeni sekme sayfası: saat, sık girilen sekiz site ve Kalkan'ın haftalık özeti" />
+        </div>
+      </section>
+
+      <section id="gizlilik">
+        <div class="wrap">
+          <h2>Seni izleyenlere üç katman</h2>
+          <p class="intro">Hepsi tarayıcının içinde. Ayrı uygulama, hesap ya da abonelik gerekmez.</p>
+          <div class="trio">
+            <article>
+              <div class="media">
+                <img src="img/kalkan-panel.webp" width="660" height="840" loading="lazy" alt="Kalkan paneli: bu sayfada 6 reklam ve izleyici engellendi, bu sitede ve tüm sitelerde açık" />
+              </div>
+              <div>
+                <h3>Kalkan <span class="tag green">varsayılan açık</span></h3>
+                <p>EasyList, EasyPrivacy ve uBlock Origin listeleriyle reklamları ve izleyicileri sayfa yüklenmeden durdurur. Bozulan bir sitede tek tıkla kapanır.</p>
+              </div>
+            </article>
+            <article>
+              <div class="media">
+                <video src="img/vpn-baglanma.mp4" muted loop playsinline preload="metadata" aria-label="VPN paneli: kapalıyken bağlan düğmesine basılıyor, harita taranıyor ve Almanya üzerinden bağlanıyor"></video>
+              </div>
+              <div>
+                <h3>VPN <span class="tag blue">Cloudflare WARP</span></h3>
+                <p>Bütün trafik, DNS dahil, şifreli tünelden geçer. Tünel koparsa sayfalar açılmaz, gerçek IP adresin sızmaz. İstersen kendi proxy'ni kullanırsın.</p>
+              </div>
+            </article>
+            <article>
+              <div class="media">
+                <video src="img/tor-devre.mp4" muted loop playsinline preload="metadata" aria-label="Tor paneli: ağa bağlanılıyor, sonra üç sunucudan geçen devre haritada çiziliyor"></video>
+              </div>
+              <div>
+                <h3>Tor penceresi <span class="tag purple">üç sunucu</span></h3>
+                <p>Ayrı ve mor bir pencere. Trafik üç gönüllü sunucudan geçer; çıkış ülkesini seçebilir, tek tıkla yeni kimlik alabilirsin. Tor, Tor ekibinin imzası doğrulanarak indirilir.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap feature">
+          <div class="text">
+            <h2>Şifreler senin bilgisayarında</h2>
+            <p>Giriş yapınca Hafif kaydetmeyi sorar, giriş alanına tıklayınca kayıtlı hesapları gösterir. Kasa sistem anahtarlığıyla şifrelenir; şifre sadece kendi sitesine ve sadece sen seçince gider. Chrome'dan CSV ile aktarılır.</p>
+          </div>
+          <img class="shot" src="img/sifre-menusu.webp" width="800" height="600" loading="lazy" alt="Giriş formunda e-posta alanının altında açılan menü: Hafif, kayıtlı hesaplar, olgu@ornek.com" />
+        </div>
+      </section>
+
+      <section id="gelistirici">
+        <div class="wrap">
+          <h2>Geliştirici olarak açtığında</h2>
+          <p class="intro">Geliştirici modu açıkken adres çubuğunun yanında Yerel, Test ve Canlı düğmeleri çıkar; aynı sayfanın ortamları arasında yolunu kaybetmeden geçersin.</p>
+          <div class="grid">
+            <figure>
+              <img class="shot" src="img/json.webp" width="1600" height="1042" loading="lazy" alt="JSON görüntüleyici: biçimlendirilmiş, renklendirilmiş bir API yanıtı ve Yerel, Test, Canlı ortam düğmeleri" />
+              <figcaption><b>JSON görüntüleyici.</b> API yanıtları biçimli, renkli ve katlanabilir açılır.</figcaption>
+            </figure>
+            <figure>
+              <img class="shot" src="img/telefon.webp" width="1600" height="1042" loading="lazy" alt="Telefon önizleme: sayfa 390 piksel genişliğinde, telefon gibi gösteriliyor" />
+              <figcaption><b>Cihaz önizleme.</b> Sayfayı telefon ya da tablet boyutunda, mobil tarayıcı kimliğiyle açar.</figcaption>
+            </figure>
+            <figure>
+              <img class="shot" src="img/bolunmus.webp" width="1600" height="1042" loading="lazy" alt="Bölünmüş ekran: solda hava durumu, sağda blog sayfası" />
+              <figcaption><b>Bölünmüş ekran.</b> İki sekme yan yana; dokümanla kodun aynı anda.</figcaption>
+            </figure>
+            <figure>
+              <img class="shot" src="img/yan-sekmeler.webp" width="1600" height="1042" loading="lazy" alt="Sekmelerin solda dikey listelendiği yan düzen" />
+              <figcaption><b>Sekmeler üstte ya da yanda.</b> Çok sekmeyle çalışırken dikey liste daha rahat.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="indir" class="download">
+        <div class="wrap">
+          <h2>İndir</h2>
+          <p class="intro">Yeni sürümler GitHub'dan gelir. Windows ve Linux'ta Hafif kendini günceller; macOS'ta yeni sürüm çıkınca haber verir ve indirir.</p>
+          <div class="platforms">
+            <div data-os="mac">
+              <h3>macOS</h3>
+              <p class="req">Apple Silicon (M1 ve sonrası)</p>
+              <div class="btns"><a class="btn primary" href="https://github.com/OlguD/light/releases/latest/download/Hafif-mac-arm64.dmg">.dmg indir</a></div>
+              <ol>
+                <li>Dosyayı aç, Hafif'i Uygulamalar klasörüne sürükle.</li>
+                <li>Hafif henüz Apple imzalı değil; ilk açılışta uyarı çıkar, Tamam de.</li>
+                <li>Sistem Ayarları › Gizlilik ve Güvenlik'te "Yine de Aç"a bas.</li>
+              </ol>
+            </div>
+            <div data-os="win">
+              <h3>Windows</h3>
+              <p class="req">Windows 10 ve 11, 64 bit</p>
+              <div class="btns"><a class="btn primary" href="https://github.com/OlguD/light/releases/latest/download/Hafif-Setup-x64.exe">.exe indir</a></div>
+              <p class="note">SmartScreen uyarısı çıkarsa "Ek bilgi" › "Yine de çalıştır". Kurulum tek tıklık, yönetici izni istemez.</p>
+            </div>
+            <div data-os="linux">
+              <h3>Linux</h3>
+              <p class="req">64 bit, Ubuntu ve Debian için .deb</p>
+              <div class="btns">
+                <a class="btn primary" href="https://github.com/OlguD/light/releases/latest/download/Hafif-linux-x86_64.AppImage">AppImage</a>
+                <a class="btn ghost" href="https://github.com/OlguD/light/releases/latest/download/Hafif-linux-amd64.deb">.deb</a>
+              </div>
+              <p class="note">AppImage kendini günceller. Şifre yöneticisi için GNOME Keyring ya da KWallet gerekir.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <span>Hafif, OlguD'un tarayıcısı. Kaynak kodu <a href="https://github.com/OlguD/light">GitHub'da</a>.</span>
+        <span>Görsellerdeki siteler, hesaplar ve sayılar örnektir.</span>
+      </div>
+    </footer>
+
+    <script>
+      // İşletim sistemine göre ana indirme düğmesi
+      const ua = navigator.userAgent
+      const os = /Mac/.test(ua) ? 'mac' : /Win/.test(ua) ? 'win' : /Linux/.test(ua) ? 'linux' : null
+      const names = { mac: 'macOS', win: 'Windows', linux: 'Linux' }
+      if (os) {
+        const box = document.querySelector(`[data-os="${os}"]`)
+        const link = box.querySelector('.btn.primary')
+        document.getElementById('hero-download').href = link.href
+        document.getElementById('hero-download-label').textContent = `${names[os]} için indir`
+        document.getElementById('hero-note').innerHTML = `Ücretsiz ve açık kaynak. <a href="#indir">Diğer sistemler</a>`
+        link.classList.add('here')
+      }
+
+      // Animasyonlar sadece görününce ve hareket azaltma kapalıysa oynar
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+      const io = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting && !still) e.target.play().catch(() => {})
+          else e.target.pause()
+        }
+      }, { threshold: 0.35 })
+      document.querySelectorAll('video').forEach((v) => io.observe(v))
+    </script>
+  </body>
+</html>

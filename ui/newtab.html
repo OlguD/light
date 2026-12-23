@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Yeni sekme</title>
+    <style>
+      @font-face { font-family: 'Instrument Sans'; font-weight: 400; src: url(fonts/instrument-sans-latin-400-normal.woff2); unicode-range: U+0000-00FF, U+2000-206F, U+2318; }
+      @font-face { font-family: 'Instrument Sans'; font-weight: 400; src: url(fonts/instrument-sans-latin-ext-400-normal.woff2); unicode-range: U+0100-024F; }
+      @font-face { font-family: 'Instrument Sans'; font-weight: 500; src: url(fonts/instrument-sans-latin-500-normal.woff2); unicode-range: U+0000-00FF, U+2000-206F; }
+      @font-face { font-family: 'Instrument Sans'; font-weight: 500; src: url(fonts/instrument-sans-latin-ext-500-normal.woff2); unicode-range: U+0100-024F; }
+      @font-face { font-family: 'Instrument Sans'; font-weight: 600; src: url(fonts/instrument-sans-latin-600-normal.woff2); unicode-range: U+0000-00FF, U+2000-206F; }
+      @font-face { font-family: 'Instrument Sans'; font-weight: 600; src: url(fonts/instrument-sans-latin-ext-600-normal.woff2); unicode-range: U+0100-024F; }
+
+      :root {
+        --accent: #6d7cff;
+        --text: #f2f3f6;
+        --text-2: #a6acb8;
+        --text-3: #727988;
+        --hair: rgba(255, 255, 255, 0.07);
+        --tile: rgba(255, 255, 255, 0.045);
+        --tile-hover: rgba(255, 255, 255, 0.09);
+      }
+      html.incognito {
+        --accent: #8b5cf6;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0b0c10;
+        color: var(--text);
+        font-family: 'Instrument Sans', -apple-system, 'Segoe UI', system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+        overflow: hidden;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(ellipse 60% 40% at 50% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 75%),
+          #0b0c10;
+      }
+
+      main {
+        width: min(640px, 88vw);
+        margin-top: -4vh;
+        opacity: 0;
+        transition: opacity 0.3s ease;
+      }
+      main.ready,
+      html.incognito main {
+        opacity: 1;
+      }
+
+      /* Saat */
+      header {
+        text-align: center;
+        margin-bottom: 48px;
+      }
+      #time {
+        font-size: 64px;
+        font-weight: 400;
+        line-height: 1;
+        letter-spacing: -0.045em;
+        font-variant-numeric: tabular-nums;
+      }
+      #date {
+        margin-top: 10px;
+        font-size: 14px;
+        color: var(--text-3);
+      }
+
+      /* Sık girilen siteler */
+      #sites {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 18px 12px;
+      }
+      .site {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 6px 8px;
+        border-radius: 12px;
+        color: var(--text-2);
+        text-decoration: none;
+        outline: none;
+        transition: background 0.15s, color 0.15s;
+      }
+      .site:hover,
+      .site:focus-visible {
+        background: var(--tile);
+        color: var(--text);
+      }
+      .site:focus-visible {
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, white);
+      }
+      .badge {
+        width: 52px;
+        height: 52px;
+        display: grid;
+        place-items: center;
+        border-radius: 14px;
+        background: var(--tile);
+        box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        transition: background 0.15s;
+      }
+      .site:hover .badge {
+        background: var(--tile-hover);
+      }
+      .badge img {
+        width: 24px;
+        height: 24px;
+        border-radius: 5px;
+      }
+      .badge.letter {
+        color: var(--text);
+        font-size: 19px;
+        font-weight: 500;
+      }
+      .site span {
+        max-width: 100%;
+        font-size: 12.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .no-sites {
+        grid-column: 1 / -1;
+        padding: 18px 0;
+        text-align: center;
+        font-size: 13.5px;
+        color: var(--text-3);
+      }
+
+      /* Kalkan özeti */
+      #shield {
+        margin-top: 40px;
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 16px;
+        padding: 16px 18px 16px 16px;
+        border-radius: 14px;
+        background: var(--tile);
+        box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      }
+      .mark {
+        width: 40px;
+        height: 40px;
+        display: grid;
+        place-items: center;
+        border-radius: 11px;
+        background: #1d8a54;
+        color: #fff;
+      }
+      .mark svg {
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .lines {
+        min-width: 0;
+      }
+      #line1 {
+        font-size: 14.5px;
+        line-height: 1.35;
+      }
+      #line1 b {
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      #line2 {
+        margin-top: 3px;
+        font-size: 12.5px;
+        line-height: 1.4;
+        color: var(--text-3);
+      }
+      #week {
+        display: flex;
+        align-items: flex-end;
+        gap: 4px;
+        height: 34px;
+      }
+      #week i {
+        width: 6px;
+        min-height: 3px;
+        border-radius: 2px;
+        background: rgba(255, 255, 255, 0.14);
+      }
+      #week i:last-child {
+        background: #3ccf86;
+      }
+
+      .hint {
+        margin-top: 28px;
+        text-align: center;
+        font-size: 12.5px;
+        color: var(--text-3);
+      }
+      kbd {
+        display: inline-grid;
+        place-items: center;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 5px;
+        margin: 0 1px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.07);
+        color: var(--text-2);
+        font: 500 11.5px 'Instrument Sans', system-ui, sans-serif;
+      }
+
+      /* Gizli pencere */
+      .private {
+        display: none;
+        text-align: center;
+      }
+      html.incognito .private {
+        display: block;
+      }
+      html.incognito .normal {
+        display: none;
+      }
+      html.tor .not-tor,
+      html:not(.tor) .tor-only {
+        display: none !important;
+      }
+      html.tor {
+        --accent: #a06cd5;
+      }
+      #tor-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 22px;
+        padding: 7px 12px;
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.06);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+        color: var(--text);
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+      #tor-status i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #b98cf0;
+        animation: blink 1s ease-in-out infinite;
+      }
+      #tor-status.on i {
+        animation: none;
+        box-shadow: 0 0 0 3px rgba(185, 140, 240, 0.22);
+      }
+      #tor-status.error i {
+        background: #f0b44c;
+        animation: none;
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0.3;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #tor-status i {
+          animation: none;
+        }
+      }
+      .private .note {
+        margin-top: 14px;
+        color: var(--text-3);
+        font-size: 13px;
+      }
+      .private h1 {
+        margin: 0 0 12px;
+        font-size: 30px;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+      }
+      .private p {
+        max-width: 420px;
+        margin: 0 auto;
+        color: var(--text-2);
+        font-size: 14.5px;
+        line-height: 1.6;
+      }
+
+      @media (max-height: 620px) {
+        header { margin-bottom: 28px; }
+        #time { font-size: 48px; }
+        .hint { display: none; }
+      }
+      @media (max-width: 520px) {
+        #sites { grid-template-columns: repeat(3, 1fr); }
+        #week { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="normal">
+        <header>
+          <div id="time">--:--</div>
+          <div id="date"></div>
+        </header>
+
+        <nav id="sites" aria-label="Sık girdiğin siteler"></nav>
+
+        <section id="shield" aria-label="Kalkan">
+          <div class="mark">
+            <svg viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4.1c0 3.1-2.1 5.5-5 6.5-2.9-1-5-3.4-5-6.5V3.6z" /><path d="m5.7 8 1.6 1.6 3-3.2" /></svg>
+          </div>
+          <div class="lines">
+            <div id="line1"></div>
+            <div id="line2"></div>
+          </div>
+          <div id="week" title="Son 7 gün"></div>
+        </section>
+
+        <div class="hint">Aramak ya da adres yazmak için <kbd id="mod">⌘</kbd><kbd>K</kbd></div>
+      </div>
+
+      <div class="private tor-only">
+        <h1>Tor penceresi</h1>
+        <p>Trafiğin üç gönüllü sunucudan geçiyor ve her birinde bir şifre katmanı soyuluyor. Siteler gerçek IP adresini, internet sağlayıcın da girdiğin siteleri görmez. Pencere kapanınca her şey silinir.</p>
+        <div id="tor-status"><i></i><span id="tor-status-text">Tor başlatılıyor</span></div>
+        <p class="note">Bir hesaba giriş yaparsan site seni tanır. Sayfalar normalden biraz yavaş açılabilir.</p>
+      </div>
+
+      <div class="private not-tor">
+        <h1>Gizli pencere</h1>
+        <p>Geçmiş, çerezler ve önbellek bu pencere kapanınca silinir. Diğer pencerelerdeki oturumlarınla bağlantısı yoktur ve eklentiler burada çalışmaz.</p>
+      </div>
+    </main>
+    <script src="newtab.js"></script>
+  </body>
+</html>

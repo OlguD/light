@@ -1,0 +1,875 @@
+// Bir tarayıcı penceresi ve içindeki sekmeler.
+// Uyanık her sekme bir WebContentsView'dur: sayfayı Chromium çizer, biz sadece yerleştiririz.
+// Uyuyan sekmenin view'ı yoktur; sadece adresi ve başlığı tutulur, tıklayınca yeniden yüklenir.
+// Pencerenin geri kalanı (cam paneller, ışık, menüler) ui/index.html'dir.
+
+import {
+  app, BrowserWindow, clipboard, ClipboardItem, Menu, MenuItem, MenuItemConstructorOptions, Session, shell, WebContents, WebContentsView,
+} from 'electron'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { kalkanState } from './adblock'
+import { recordIcon, recordTitle, recordVisit, topSites } from './history'
+import { recordFreed, summary } from './stats'
+import type { SavedTab, SavedWindow } from './restore'
+import { getSettings, Layout, matchEnv } from './settings'
+import { clearSiteData, decoratePage, faviconColor, fullPageScreenshot, hostColor, MOBILE_UA } from './tools'
+import { torState } from './tor'
+import { vpnState } from './vpn'
+import { isBookmarked } from './bookmarks'
+import { updateState } from './updater'
+
+const NEW_TAB = pathToFileURL(path.join(__dirname, '..', 'ui', 'newtab.html')).href
+const SEARCH = 'https://www.google.com/search?q='
+const isNewTab = (url: string) => url === '' || url.startsWith(NEW_TAB)
+const isMac = process.platform === 'darwin'
+
+const NEW_TAB_COLOR = '#5b6cff'
+const INCOGNITO_COLOR = '#8b5cf6'
+const TOR_COLOR = '#7d4698' // Tor'un kendi moru
+
+const DEVICES = {
+  phone: { width: 390, height: 844, ua: MOBILE_UA },
+  tablet: { width: 820, height: 1180, ua: MOBILE_UA.replace('iPhone; CPU iPhone OS', 'iPad; CPU OS') },
+}
+
+export interface TabHooks {
+  created(wc: WebContents, win: BrowserWindow): void
+  selected(wc: WebContents): void
+  contextMenuItems(wc: WebContents, params: Electron.ContextMenuParams): Electron.MenuItem[]
+}
+
+// Adres çubuğuna yazılanı URL'ye çevirir; URL değilse Google'da arar.
+export function toURL(input: string): string {
+  const s = input.trim()
+  if (!s) return NEW_TAB
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(about|data|view-source):/i.test(s)) return s
+  if (!/\s/.test(s)) {
+    if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#].*)?$/.test(s)) return 'http://' + s
+    if (/^[\w-]+(\.[\w-]+)+(:\d+)?([/?#].*)?$/.test(s)) return 'https://' + s
+  }
+  return SEARCH + encodeURIComponent(s)
+}
+
+let nextId = 1
+
+class Tab {
+  readonly id = nextId++
+  view: WebContentsView | null = null
+  url = ''
+  title = ''
+  favicon: string | null = null
+  color: string | null = null
+  pinned = false
+  device: DeviceMode = 'off'
+  lastActive = Date.now()
+
+  get wc(): WebContents | null {
+    return this.view?.webContents ?? null
+  }
+}
+
+export class Win {
+  readonly window: BrowserWindow
+  private tabs: Tab[] = []
+  private active: Tab | null = null
+  private previous: Tab | null = null
+  private split: [Tab, Tab] | null = null
+  private closed: SavedTab[] = [] // ⌘⇧T için
+  private overlay = false
+  private toastActions = new Map<string, () => void>()
+  private sleepTimer: NodeJS.Timeout
+  layout: Layout
+
+  constructor(
+    readonly ses: Session,
+    readonly incognito: boolean,
+    private hooks: TabHooks | null, // gizli pencerede eklenti yok
+    private onChange: () => void = () => {}, // oturum kaydı için
+    bounds?: Electron.Rectangle,
+    readonly tor = false, // Tor penceresi (gizli pencere + Tor ağı)
+  ) {
+    this.layout = getSettings().layout
+    this.window = new BrowserWindow({
+      width: 1320,
+      height: 860,
+      ...bounds,
+      minWidth: 640,
+      minHeight: 420,
+      show: false,
+      backgroundColor: '#07080b',
+      titleBarStyle: 'hidden',
+      ...(isMac
+        ? { trafficLightPosition: this.lightsPosition() }
+        : { titleBarOverlay: { color: '#00000000', symbolColor: '#e8eaf0', height: 48 } }),
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        sandbox: false, // arayüz yerel ve güvenilir; preload node modülü kullanıyor
+        contextIsolation: true,
+        additionalArguments: tor ? ['--incognito', '--tor'] : incognito ? ['--incognito'] : [],
+      },
+    })
+    this.window.loadFile(path.join(__dirname, '..', 'ui', 'index.html'))
+    this.window.once('ready-to-show', () => this.window.show())
+    this.window.on('resize', () => {
+      this.relayout()
+      this.sendState()
+    })
+    this.window.on('moved', () => this.onChange())
+    this.window.webContents.on('did-finish-load', () => this.sendState())
+    this.window.on('closed', () => {
+      clearInterval(this.sleepTimer)
+      for (const tab of this.tabs) tab.wc?.close()
+      this.tabs = []
+    })
+    this.sleepTimer = setInterval(() => this.sleepIdle(), 60_000)
+  }
+
+  // ---------- Sekmeler ----------
+
+  get activeContents(): WebContents | null {
+    return this.active?.wc ?? null
+  }
+
+  private get newTabURL() {
+    return this.tor ? NEW_TAB + '?incognito&tor' : this.incognito ? NEW_TAB + '?incognito' : NEW_TAB
+  }
+
+  private byId(id: number) {
+    return this.tabs.find((t) => t.id === id)
+  }
+
+  private byContents(wc: WebContents) {
+    return this.tabs.find((t) => t.wc === wc)
+  }
+
+  createTab(
+    url?: string,
+    opts: { webContents?: WebContents; active?: boolean; pinned?: boolean; asleep?: SavedTab } = {},
+  ): WebContents | null {
+    const tab = new Tab()
+    tab.pinned = !!opts.pinned
+    if (opts.asleep) {
+      // Oturumdan geri gelen sekme: sayfa yüklenmez, ilk tıklamada uyanır.
+      Object.assign(tab, { url: opts.asleep.url, title: opts.asleep.title, favicon: opts.asleep.favicon })
+    } else {
+      tab.url = url ? toURL(url) : this.newTabURL
+      if (this.tor && !this.torReady() && !opts.webContents && !isNewTab(tab.url)) {
+        this.pendingUrl = tab.url
+        tab.url = this.newTabURL
+      }
+      this.wake(tab, opts.webContents)
+    }
+
+    // Sabitlenmiş sekmeler hep başta durur.
+    if (tab.pinned) this.tabs.splice(this.tabs.filter((t) => t.pinned).length, 0, tab)
+    else this.tabs.push(tab)
+
+    if (opts.active !== false || (!this.active && !opts.asleep)) this.selectTab(tab.id)
+    else this.sendState()
+    return tab.wc
+  }
+
+  private wake(tab: Tab, existing?: WebContents) {
+    const view = existing
+      ? new WebContentsView({ webContents: existing })
+      : new WebContentsView({ webPreferences: { session: this.ses, sandbox: true, contextIsolation: true, plugins: true } })
+    tab.view = view
+    view.setBorderRadius(12)
+    view.setVisible(false)
+    this.window.contentView.addChildView(view)
+    this.watch(tab, view.webContents)
+    this.hooks?.created(view.webContents, this.window)
+    if (!existing) view.webContents.loadURL(tab.url)
+  }
+
+  private sleep(tab: Tab) {
+    const wc = tab.wc
+    if (!wc || tab === this.active || this.split?.includes(tab)) return
+    tab.url = isNewTab(wc.getURL()) ? tab.url : wc.getURL() || tab.url
+    tab.title = wc.getTitle() || tab.title
+    // Boşalan belleği ölç. Aynı süreci kullanan başka sekme varsa süreç kapanmaz, sayma.
+    const pid = wc.getOSProcessId()
+    const shared = this.tabs.some((t) => t !== tab && t.wc && t.wc.getOSProcessId() === pid)
+    const metric = app.getAppMetrics().find((m) => m.pid === pid)
+    if (metric && !shared) recordFreed(metric.memory.workingSetSize * 1024)
+
+    this.window.contentView.removeChildView(tab.view!)
+    tab.view = null
+    wc.close()
+  }
+
+  // Uzun süredir bakılmayan sekmeleri bellekten at. Ses çalan ve yüklenen sekmelere dokunma.
+  private sleepIdle() {
+    const minutes = getSettings().sleepMinutes
+    if (!minutes) return
+    const limit = Date.now() - minutes * 60_000
+    let changed = false
+    for (const tab of this.tabs) {
+      const wc = tab.wc
+      if (!wc || tab === this.active || this.split?.includes(tab)) continue
+      if (tab.lastActive > limit || wc.isCurrentlyAudible() || wc.isLoading() || wc.isDevToolsOpened()) continue
+      this.sleep(tab)
+      changed = true
+    }
+    if (changed) this.sendState()
+  }
+
+  selectTab(id: number) {
+    const tab = this.byId(id)
+    if (!tab) return
+    if (this.active && this.active !== tab) {
+      this.active.lastActive = Date.now()
+      this.previous = this.active
+    }
+    if (!tab.view) this.wake(tab)
+    this.active = tab
+    tab.lastActive = Date.now()
+    this.relayout()
+    if (!this.overlay) tab.wc!.focus()
+    this.hooks?.selected(tab.wc!)
+    if (!this.incognito && tab.wc!.getURL().startsWith(NEW_TAB) && !tab.wc!.isLoading()) this.sendStats(tab.wc!)
+    this.sendState()
+  }
+
+  // Eklenti API'si sekmeleri webContents ile tanır.
+  selectContents(wc: WebContents) {
+    const tab = this.byContents(wc)
+    if (tab) this.selectTab(tab.id)
+  }
+
+  closeContents(wc: WebContents) {
+    const tab = this.byContents(wc)
+    if (tab) this.closeTab(tab.id)
+  }
+
+  selectRelative(step: number) {
+    if (!this.active) return
+    const i = this.tabs.indexOf(this.active)
+    this.selectTab(this.tabs[(i + step + this.tabs.length) % this.tabs.length].id)
+  }
+
+  selectIndex(i: number) {
+    const tab = i < 0 ? this.tabs[this.tabs.length - 1] : this.tabs[i]
+    if (tab) this.selectTab(tab.id)
+  }
+
+  closeTab(id: number) {
+    const i = this.tabs.findIndex((t) => t.id === id)
+    if (i < 0) return
+    const [tab] = this.tabs.splice(i, 1)
+    if (this.split?.includes(tab)) this.split = null
+    if (this.previous === tab) this.previous = null
+
+    const url = tab.wc?.getURL() || tab.url
+    if (!isNewTab(url) && !this.incognito) {
+      this.closed.push({ url, title: tab.wc?.getTitle() || tab.title, favicon: tab.favicon, pinned: tab.pinned })
+      if (this.closed.length > 25) this.closed.shift()
+    }
+    if (tab.view) {
+      this.window.contentView.removeChildView(tab.view)
+      tab.wc!.close()
+    }
+
+    if (this.tabs.length === 0) return this.window.close()
+    if (this.active === tab) {
+      this.active = null
+      const next = this.previous && this.tabs.includes(this.previous) ? this.previous : this.tabs[i] ?? this.tabs[i - 1]
+      this.selectTab(next.id)
+    } else {
+      this.relayout()
+      this.sendState()
+    }
+  }
+
+  closeActive() {
+    if (this.active) this.closeTab(this.active.id)
+  }
+
+  reopenClosed() {
+    const last = this.closed.pop()
+    if (last) this.createTab(last.url, { pinned: last.pinned })
+  }
+
+  togglePin(id: number) {
+    const tab = this.byId(id)
+    if (!tab) return
+    this.tabs.splice(this.tabs.indexOf(tab), 1)
+    tab.pinned = !tab.pinned
+    // Sabitlenen sekme sabitlerin sonuna, çözülen sekme sabitlerin hemen arkasına geçer.
+    this.tabs.splice(this.tabs.filter((t) => t.pinned).length, 0, tab)
+    this.sendState()
+  }
+
+  sleepTab(id: number) {
+    const tab = this.byId(id)
+    if (!tab) return
+    this.sleep(tab)
+    this.sendState()
+  }
+
+  closeOthers(id: number) {
+    for (const tab of [...this.tabs]) if (tab.id !== id && !tab.pinned) this.closeTab(tab.id)
+  }
+
+  tabMenu(id: number) {
+    const tab = this.byId(id)
+    if (!tab) return
+    Menu.buildFromTemplate([
+      { label: tab.pinned ? 'Sabitlemeyi kaldır' : 'Sekmeyi sabitle', click: () => this.togglePin(id) },
+      { label: 'Yan yana aç', enabled: tab !== this.active && !!this.active, click: () => this.openBesideTab(tab) },
+      { label: 'Sekmeyi kopyala', click: () => this.createTab(tab.wc?.getURL() || tab.url) },
+      { label: 'Şimdi uyut', enabled: !!tab.view && tab !== this.active && !this.split?.includes(tab), click: () => this.sleepTab(id) },
+      { type: 'separator' },
+      { label: 'Sekmeyi kapat', click: () => this.closeTab(id) },
+      { label: 'Diğer sekmeleri kapat', click: () => this.closeOthers(id) },
+    ]).popup({ window: this.window })
+  }
+
+  // Tor bağlanmadan açılmak istenen adres; bağlanınca açılır.
+  private pendingUrl = ''
+
+  private torReady() {
+    return torState().status === 'on'
+  }
+
+  // Tor hazır olunca bekleyen adresi aç, açık sayfaları yeni bağlantıyla yenile.
+  torConnected() {
+    if (this.pendingUrl) {
+      const url = this.pendingUrl
+      this.pendingUrl = ''
+      this.activeContents?.loadURL(url)
+    }
+  }
+
+  navigate(input: string) {
+    const wc = this.activeContents
+    if (!wc) return
+    const url = toURL(input)
+    if (this.tor && !this.torReady() && !url.startsWith(NEW_TAB)) {
+      this.pendingUrl = url
+      this.toast('Tor ağına bağlanılıyor; sayfa hazır olunca açılacak')
+      return
+    }
+    wc.loadURL(url.startsWith(NEW_TAB) ? this.newTabURL : url)
+    wc.focus()
+  }
+
+  snapshot(): SavedWindow {
+    return {
+      bounds: this.window.getNormalBounds(),
+      active: Math.max(0, this.active ? this.tabs.indexOf(this.active) : 0),
+      tabs: this.tabs
+        .map((t) => ({ url: t.wc?.getURL() || t.url, title: t.wc?.getTitle() || t.title, favicon: t.favicon, pinned: t.pinned }))
+        .filter((t) => !isNewTab(t.url)),
+    }
+  }
+
+  // Oturumdan geri yükleme: sadece etkin sekme uyanık açılır.
+  restore(saved: SavedWindow) {
+    for (const t of saved.tabs) this.createTab(undefined, { pinned: t.pinned, asleep: t, active: false })
+    const tab = this.tabs[saved.active] ?? this.tabs[0]
+    if (tab) this.selectTab(tab.id)
+  }
+
+  // ---------- Sayfada arama ----------
+
+  find(text: string, forward: boolean, findNext: boolean) {
+    const wc = this.activeContents
+    if (!wc) return
+    if (!text) return wc.stopFindInPage('clearSelection')
+    wc.findInPage(text, { forward, findNext })
+  }
+
+  stopFind() {
+    this.activeContents?.stopFindInPage('clearSelection')
+    this.activeContents?.focus()
+  }
+
+  // ---------- Yerleşim ----------
+
+  setLayout(layout: Layout) {
+    this.layout = layout
+    if (isMac) this.window.setWindowButtonPosition(this.lightsPosition())
+    this.relayout()
+    this.sendState()
+  }
+
+  private lightsPosition() {
+    return this.layout === 'side' ? { x: 26, y: 27 } : { x: 24, y: 25 }
+  }
+
+  // Sayfanın oturduğu alan. Ölçüler ui/style.css ile aynı olmalı.
+  private pageRect(): Rect {
+    const [w, h] = this.window.getContentSize()
+    if (this.layout === 'side') {
+      const x = 10 + 256 + 8
+      const y = isMac ? 10 : 50 // Windows/Linux'ta pencere düğmeleri sağ üstte
+      return { x, y, width: w - x - 10, height: h - y - 10 }
+    }
+    const y = 10 + 92 + 8
+    return { x: 10, y, width: w - 20, height: h - y - 10 }
+  }
+
+  private deviceRect(page: Rect, mode: DeviceMode): Rect | null {
+    if (mode === 'off') return null
+    const d = DEVICES[mode]
+    const scale = Math.min(1, (page.width - 48) / d.width, (page.height - 84) / d.height)
+    const width = Math.round(d.width * scale)
+    const height = Math.round(d.height * scale)
+    return { x: Math.round(page.x + (page.width - width) / 2), y: page.y + 52, width, height }
+  }
+
+  private relayout() {
+    const page = this.pageRect()
+    const visible = new Set<Tab>()
+    const active = this.active
+
+    if (active && this.split?.includes(active) && this.split.every((t) => t.view)) {
+      const half = Math.floor((page.width - 8) / 2)
+      this.split[0].view!.setBounds({ ...page, width: half })
+      this.split[1].view!.setBounds({ ...page, x: page.x + half + 8, width: page.width - half - 8 })
+      this.split.forEach((t) => visible.add(t))
+    } else if (active?.view) {
+      const rect = this.deviceRect(page, active.device)
+      if (rect) {
+        const d = DEVICES[active.device as 'phone' | 'tablet']
+        active.view.setBounds(rect)
+        active.wc!.enableDeviceEmulation({
+          screenPosition: 'mobile',
+          screenSize: { width: d.width, height: d.height },
+          viewSize: { width: d.width, height: d.height },
+          viewPosition: { x: 0, y: 0 },
+          deviceScaleFactor: 0,
+          scale: rect.width / d.width,
+        })
+      } else {
+        active.view.setBounds(page)
+      }
+      visible.add(active)
+    }
+
+    for (const tab of this.tabs) tab.view?.setVisible(!this.overlay && visible.has(tab))
+  }
+
+  // ---------- Üst katman (komut paneli, araçlar) ----------
+  // Paneller sayfanın üstünde görünsün diye: sayfanın anlık görüntüsü alınır,
+  // sayfa gizlenir, arayüz görüntüyü bulanık arka plan olarak çizer.
+
+  async openOverlay(): Promise<Snapshot[]> {
+    const shots: Snapshot[] = []
+    for (const tab of this.tabs) {
+      if (!tab.view?.getVisible()) continue
+      // Sayfa henüz çizilmediyse görüntü alınamaz; panel yine de açılsın
+      const image = await tab.wc!.capturePage().catch(() => null)
+      if (image && !image.isEmpty()) shots.push({ image: image.toDataURL(), rect: tab.view.getBounds() })
+    }
+    this.overlay = true
+    this.relayout()
+    return shots
+  }
+
+  closeOverlay() {
+    this.overlay = false
+    this.relayout()
+    this.activeContents?.focus()
+  }
+
+  command(cmd: UICommand) {
+    this.window.webContents.focus()
+    this.window.webContents.send('command', cmd)
+  }
+
+  // ---------- Araçlar ----------
+
+  toggleDevTools() {
+    const wc = this.activeContents
+    if (!wc) return
+    if (wc.isDevToolsOpened()) wc.closeDevTools()
+    else wc.openDevTools({ mode: 'right' })
+  }
+
+  zoom(delta: number) {
+    const wc = this.activeContents
+    if (wc) wc.setZoomLevel(delta === 0 ? 0 : wc.getZoomLevel() + delta)
+  }
+
+  toggleSplit() {
+    const active = this.active
+    if (!active) return
+    if (this.split?.includes(active)) {
+      this.split = null
+    } else {
+      const other =
+        this.previous && this.previous !== active && this.tabs.includes(this.previous)
+          ? this.previous
+          : this.tabs.find((t) => t !== active)
+      if (other) this.openBesideTab(other)
+      else this.openBeside(undefined)
+      return
+    }
+    this.relayout()
+    this.sendState()
+  }
+
+  private openBesideTab(other: Tab) {
+    const active = this.active
+    if (!active || other === active) return
+    if (!other.view) this.wake(other)
+    this.split = [active, other]
+    active.device = 'off'
+    this.relayout()
+    this.sendState()
+  }
+
+  private openBeside(url: string | undefined) {
+    const active = this.active
+    if (!active) return
+    this.createTab(url, { active: false })
+    this.openBesideTab(this.tabs[this.tabs.length - 1])
+  }
+
+  setDevice(mode: DeviceMode) {
+    const tab = this.active
+    const wc = tab?.wc
+    if (!tab || !wc) return
+    if (tab.device === mode) mode = 'off'
+    if (mode === 'off') {
+      wc.disableDeviceEmulation()
+      wc.setUserAgent(this.ses.getUserAgent())
+    } else {
+      if (this.split?.includes(tab)) this.split = null
+      wc.setUserAgent(DEVICES[mode].ua)
+    }
+    tab.device = mode
+    this.relayout()
+    wc.reload()
+    this.sendState()
+  }
+
+  switchEnv(index: number) {
+    const wc = this.activeContents
+    const match = wc && matchEnv(wc.getURL())
+    const target = match?.group.urls[index]
+    if (!wc || !match || !target || index === match.current) return
+    wc.loadURL(target.url.replace(/\/+$/, '') + match.rest)
+  }
+
+  async clearSite() {
+    const wc = this.activeContents
+    if (!wc || !/^https?:/.test(wc.getURL())) return
+    const host = await clearSiteData(wc)
+    this.toast(`${host} için çerezler, önbellek ve site depolaması silindi`)
+  }
+
+  async screenshot(full: boolean) {
+    const wc = this.activeContents
+    if (!wc) return
+    await new Promise((r) => setTimeout(r, 150)) // panel kapanıp sayfa yeniden görünsün
+    try {
+      const image = full ? await fullPageScreenshot(wc) : await wc.capturePage()
+      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }) })])
+      let host = 'sayfa'
+      try {
+        host = new URL(wc.getURL()).hostname || host
+      } catch {}
+      const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '.')
+      const file = path.join(app.getPath('downloads'), `Hafif ${host} ${stamp}.png`)
+      await fs.writeFile(file, image.toPNG())
+      this.toast(full ? 'Tam sayfa görüntüsü kopyalandı ve İndirilenler’e kaydedildi' : 'Ekran görüntüsü kopyalandı ve İndirilenler’e kaydedildi', {
+        label: 'Göster',
+        run: () => shell.showItemInFolder(file),
+      })
+    } catch (err) {
+      this.toast('Ekran görüntüsü alınamadı: ' + (err as Error).message)
+    }
+  }
+
+  toast(text: string, action?: { label: string; run: () => void }, duration = 4500) {
+    if (this.window.isDestroyed()) return
+    let payload: { id: string; label: string } | undefined
+    if (action) {
+      const id = String(Date.now())
+      this.toastActions.set(id, action.run)
+      payload = { id, label: action.label }
+    }
+    this.window.webContents.send('toast', text, payload, duration)
+  }
+
+  runToastAction(id: string) {
+    this.toastActions.get(id)?.()
+    this.toastActions.delete(id)
+  }
+
+  private sendStats(wc: WebContents) {
+    const data = JSON.stringify({ ...summary(), sites: topSites(8) })
+    wc.executeJavaScriptInIsolatedWorld(1003, [
+      { code: `document.documentElement.dataset.stats = ${JSON.stringify(data)}; document.dispatchEvent(new Event('hafif-stats'))` },
+    ]).catch(() => {})
+  }
+
+  // Tor penceresinde yeni sekme sayfası bağlanma durumunu gösterir.
+  pushTor() {
+    if (!this.tor) return
+    const data = JSON.stringify(torState())
+    for (const t of this.tabs) {
+      if (t.wc && t.wc.getURL().startsWith(NEW_TAB) && !t.wc.isLoading())
+        t.wc
+          .executeJavaScriptInIsolatedWorld(1003, [
+            { code: `document.documentElement.dataset.tor = ${JSON.stringify(data)}; document.dispatchEvent(new Event('hafif-tor'))` },
+          ])
+          .catch(() => {})
+    }
+  }
+
+  // Kalkan sayacı değişince sadece ilgili pencere güncellenir.
+  owns(wcId: number) {
+    return this.tabs.some((t) => t.wc?.id === wcId)
+  }
+
+  // ---------- Sekme olayları ----------
+
+  private watch(tab: Tab, wc: WebContents) {
+    decoratePage(wc)
+    const update = () => this.sendState()
+    wc.on('page-title-updated', (_e, title) => {
+      if (!this.incognito) recordTitle(wc.getURL(), title)
+      update()
+    })
+    wc.on('did-start-loading', update)
+    wc.on('did-stop-loading', update)
+    wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+      if (isMainFrame) tab.url = url
+      update()
+    })
+
+    // Başka bir siteye geçince eski ikon ve renk silinir; aynı sitede yenilemede kalır.
+    wc.on('did-navigate', (_e, url) => {
+      let origin = url
+      try {
+        origin = new URL(url).origin
+      } catch {}
+      let prev = ''
+      try {
+        prev = new URL(tab.url).origin
+      } catch {}
+      if (origin !== prev) {
+        tab.favicon = null
+        tab.color = null
+      }
+      tab.url = url
+      if (!this.incognito) recordVisit(url, wc.getTitle())
+      update()
+    })
+
+    const setFavicon = async (icon: string) => {
+      tab.favicon = icon
+      if (!this.incognito) recordIcon(wc.getURL(), icon)
+      update()
+      if (!tab.color) {
+        const color = await faviconColor(this.ses, icon)
+        if (color && tab.favicon === icon) {
+          tab.color = color
+          update()
+        }
+      }
+    }
+    wc.on('page-favicon-updated', (_e, icons) => icons[0] && setFavicon(icons[0]))
+    // Chromium aynı ikonu ikinci kez bildirmiyor; sayfa yüklenince hâlâ ikon yoksa sayfadan oku.
+    wc.on('did-finish-load', async () => {
+      if (tab.favicon || !/^https?:/.test(wc.getURL())) return
+      const icon = await wc
+        .executeJavaScriptInIsolatedWorld(1002, [{ code: `document.querySelector('link[rel~="icon"]')?.href || ''` }])
+        .catch(() => '')
+      if (icon && !wc.isDestroyed()) setFavicon(icon)
+    })
+    // Yeni sekme sayfasına istatistikleri ver (sayfa ayrı dünyada çalışan bu kodla DOM üzerinden alır).
+    wc.on('did-finish-load', () => {
+      if (!this.incognito && wc.getURL().startsWith(NEW_TAB)) this.sendStats(wc)
+      if (this.tor && wc.getURL().startsWith(NEW_TAB)) this.pushTor()
+    })
+
+    wc.on('did-change-theme-color', (_e, color) => {
+      if (color && usableColor(color)) {
+        tab.color = color
+        update()
+      }
+    })
+
+    wc.on('found-in-page', (_e, result) => {
+      if (tab === this.active) this.window.webContents.send('find-result', result.activeMatchOrdinal, result.matches)
+    })
+
+    // Bölünmüş ekranda tıklanan taraf etkin sekme olur.
+    wc.on('focus', () => {
+      if (this.split?.includes(tab) && this.active !== tab) {
+        this.active = tab
+        tab.lastActive = Date.now()
+        this.hooks?.selected(wc)
+        this.sendState()
+      }
+    })
+
+    // F12 her platformda geliştirici araçlarını açar.
+    wc.on('before-input-event', (e, input) => {
+      if (input.type === 'keyDown' && input.key === 'F12') {
+        e.preventDefault()
+        this.toggleDevTools()
+      }
+    })
+
+    // target="_blank" ve window.open: aynı penceride yeni sekme.
+    // Sayfanın verdiği webContents kullanılıyor, böylece giriş (OAuth) pencereleri çalışır.
+    wc.setWindowOpenHandler((details) => ({
+      action: 'allow',
+      outlivesOpener: true,
+      createWindow: (options) => {
+        const guest = (options as { webContents?: WebContents }).webContents
+        return this.createTab(details.url, { webContents: guest, active: details.disposition !== 'background-tab' })!
+      },
+    }))
+
+    wc.on('context-menu', (_e, params) => this.contextMenu(wc, params))
+  }
+
+  private contextMenu(wc: WebContents, params: Electron.ContextMenuParams) {
+    const items: MenuItemConstructorOptions[] = []
+    const sep = () => items.length && items[items.length - 1].type !== 'separator' && items.push({ type: 'separator' })
+
+    if (params.linkURL) {
+      items.push(
+        { label: 'Bağlantıyı yeni sekmede aç', click: () => this.createTab(params.linkURL, { active: false }) },
+        { label: 'Bağlantıyı yan yana aç', click: () => this.openBeside(params.linkURL) },
+        { label: 'Bağlantı adresini kopyala', click: () => clipboard.writeText(params.linkURL) },
+      )
+      sep()
+    }
+    if (params.mediaType === 'image' && params.srcURL) {
+      items.push(
+        { label: 'Resmi yeni sekmede aç', click: () => this.createTab(params.srcURL, { active: false }) },
+        { label: 'Resim adresini kopyala', click: () => clipboard.writeText(params.srcURL) },
+      )
+      sep()
+    }
+    if (params.isEditable) {
+      items.push(
+        { label: 'Geri al', role: 'undo' },
+        { label: 'Yinele', role: 'redo' },
+        { type: 'separator' },
+        { label: 'Kes', role: 'cut' },
+        { label: 'Kopyala', role: 'copy' },
+        { label: 'Yapıştır', role: 'paste' },
+        { label: 'Tümünü seç', role: 'selectAll' },
+      )
+      sep()
+    } else if (params.selectionText) {
+      const text = params.selectionText.trim()
+      items.push(
+        { label: 'Kopyala', role: 'copy' },
+        { label: `Google'da ara: "${text.length > 30 ? text.slice(0, 30) + '…' : text}"`, click: () => this.createTab(SEARCH + encodeURIComponent(text)) },
+      )
+      sep()
+    }
+    if (!params.linkURL && !params.isEditable && !params.selectionText && params.mediaType === 'none') {
+      items.push(
+        { label: 'Geri', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+        { label: 'İleri', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
+        { label: 'Yenile', click: () => wc.reload() },
+      )
+      sep()
+    }
+
+    const menu = Menu.buildFromTemplate(items)
+    const extItems = this.hooks?.contextMenuItems(wc, params) ?? []
+    if (extItems.length) {
+      extItems.forEach((item) => menu.append(item))
+      menu.append(new MenuItem({ type: 'separator' }))
+    }
+    menu.append(new MenuItem({ label: 'İncele', click: () => wc.inspectElement(params.x, params.y) }))
+    menu.popup({ window: this.window })
+  }
+
+  // ---------- Arayüze durum gönder ----------
+
+  sendState() {
+    if (this.window.isDestroyed()) return
+    const tabs: TabInfo[] = this.tabs.map((tab) => {
+      const wc = tab.wc
+      const url = wc?.getURL() || tab.url
+      const blank = isNewTab(url)
+      return {
+        id: tab.id,
+        title: blank ? 'Yeni sekme' : wc?.getTitle() || tab.title || url,
+        url: blank ? '' : url,
+        favicon: tab.favicon,
+        loading: wc?.isLoading() ?? false,
+        active: tab === this.active,
+        split: !!this.split?.includes(tab),
+        pinned: tab.pinned,
+        sleeping: !wc,
+      }
+    })
+
+    const tab = this.active
+    const wc = tab?.wc
+    const url = wc?.getURL() ?? ''
+    let color = NEW_TAB_COLOR
+    if (this.tor) color = TOR_COLOR
+    else if (this.incognito) color = INCOGNITO_COLOR
+    else if (tab && !isNewTab(url)) {
+      try {
+        color = tab.color ?? hostColor(new URL(url).hostname)
+      } catch {}
+    }
+
+    const match = url && getSettings().devMode ? matchEnv(url) : null
+    const device = tab?.device ?? 'off'
+    const page = this.pageRect()
+
+    const state: UIState = {
+      tabs,
+      canGoBack: wc?.navigationHistory.canGoBack() ?? false,
+      canGoForward: wc?.navigationHistory.canGoForward() ?? false,
+      layout: this.layout,
+      color,
+      env: match
+        ? { name: match.group.name, options: match.group.urls.map((u, i) => ({ label: u.label, active: i === match.current })) }
+        : null,
+      device,
+      deviceRect: this.deviceRect(page, device),
+      pageRect: page,
+      split: !!(tab && this.split?.includes(tab)),
+      kalkan: kalkanState(isNewTab(url) ? '' : url, wc?.id ?? -1),
+      bookmarked: !!url && isBookmarked(url),
+      defaultBrowser: defaultBrowserCached(),
+      update: updateState(),
+      sleepMinutes: getSettings().sleepMinutes,
+      sleepingCount: this.tabs.filter((t) => !t.view).length,
+      devMode: getSettings().devMode,
+      vpn: vpnState(),
+      tor: this.tor ? torState() : null,
+    }
+    this.window.webContents.send('state', state)
+    this.onChange()
+  }
+}
+
+// Varsayılan tarayıcı bilgisi sistemden en fazla 30 sn'de bir sorulur.
+let defaultCache = { at: 0, value: false }
+function defaultBrowserCached() {
+  if (Date.now() - defaultCache.at > 30_000) defaultCache = { at: Date.now(), value: app.isPackaged && app.isDefaultProtocolClient('https') }
+  return defaultCache.value
+}
+export const resetDefaultBrowserCache = () => (defaultCache.at = 0)
+
+// Çok koyu ya da çok açık tema renkleri ışık için işe yaramaz.
+function usableColor(color: string) {
+  const m = color.match(/^#([0-9a-f]{6})/i)
+  if (!m) return false
+  const n = parseInt(m[1], 16)
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+  const sat = Math.max(r, g, b) - Math.min(r, g, b)
+  return lum > 0.12 && lum < 0.85 && sat > 40
+}
