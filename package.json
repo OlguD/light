@@ -1,7 +1,7 @@
 {
   "name": "hafif",
   "productName": "Hafif",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Hafif, hızlı ve sade bir masaüstü tarayıcı",
   "main": "dist/main.js",
   "private": true,
