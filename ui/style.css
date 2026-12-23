@@ -684,6 +684,45 @@ body:not(.mac).layout-top #tabs {
   margin-left: -320px;
 }
 
+/* Adres çubuğuna tıklanınca: çubuğun yerinde açılan liste */
+#palette.anchored {
+  margin-left: 0;
+  border-radius: 10px;
+  animation: drop 0.12s ease-out;
+}
+
+@keyframes drop {
+  from { opacity: 0; }
+}
+
+#palette.anchored .q {
+  height: 32px;
+  gap: 9px;
+  padding: 0 12px;
+}
+
+#palette.anchored .q svg {
+  width: 13px;
+  height: 13px;
+}
+
+#palette.anchored #q {
+  font-size: 13.5px;
+}
+
+#palette.anchored #results {
+  max-height: 380px;
+}
+
+body.omni-open #snapshots img {
+  filter: none;
+  transform: none;
+}
+
+body.omni-open #scrim {
+  background: rgba(7, 8, 11, 0.12);
+}
+
 .q {
   height: 56px;
   display: flex;

@@ -1,7 +1,7 @@
 {
   "name": "light",
   "productName": "Light",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A light, fast desktop browser: extensions, private windows and developer tools, with a built-in ad blocker, VPN, Tor and password manager.",
   "main": "dist/main.js",
   "private": true,

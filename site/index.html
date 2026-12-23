@@ -40,6 +40,7 @@
         --violet: #6a4cf0;
         --blue: #2f6ee0;
         --ember: #e0683f;
+        --pink: #ff5f8f;
         --green: #1f8f57;
         --glow: var(--ember);
         --pad: clamp(20px, 3.4vw, 64px);
@@ -1010,13 +1011,13 @@
       <div class="stage row">
         <div class="glow" aria-hidden="true"></div>
         <div class="screens" id="screens">
-          <img class="on" src="img/sayfa.webp" width="1600" height="1042" data-i18n-alt="alt.blog" alt="A blog page in Light; the toolbar and background take on the site's orange" />
+          <img class="on" src="img/sayfa.webp" width="1600" height="1042" data-i18n-alt="alt.blog" alt="A product site in Light; the toolbar and background take on the site's pink" />
           <img src="img/kilavuz.webp" width="1600" height="1042" data-i18n-alt="alt.docs" alt="A dark documentation page in Light with a blue background" />
           <img src="img/yeni-sekme.webp" width="1600" height="1042" data-i18n-alt="alt.newtab" alt="Light's new tab page: clock, frequent sites and a weekly blocker summary" />
         </div>
         <div class="stage-bar">
           <div class="switch" role="group" aria-label="Example pages">
-            <button aria-pressed="true" style="--c: var(--ember)" data-glow="var(--ember)"><i></i><span data-i18n="stage.blog">Blog</span></button>
+            <button aria-pressed="true" style="--c: var(--pink)" data-glow="var(--pink)"><i></i><span data-i18n="stage.blog">Product site</span></button>
             <button aria-pressed="false" style="--c: var(--blue)" data-glow="var(--blue)"><i></i><span data-i18n="stage.docs">Docs</span></button>
             <button aria-pressed="false" style="--c: var(--violet)" data-glow="var(--violet)"><i></i><span data-i18n="stage.newtab">New tab</span></button>
           </div>
@@ -1085,7 +1086,7 @@
               <h3 data-i18n="t.palette.title">Everything in one box</h3>
               <p data-i18n-html="t.palette.text">Press <kbd>⌘</kbd>&nbsp;<kbd>K</kbd> to type an address, search, or jump to an open tab. Your bookmarks and history are in the same list.</p>
             </div>
-            <div class="media"><img src="img/komut-paneli.webp" width="1600" height="1042" loading="lazy" data-i18n-alt="alt.palette" alt="The command box: typing 'git' shows a search, a GitHub bookmark and GitHub pages from history" /></div>
+            <div class="media"><img src="img/komut-paneli.webp" width="1600" height="1042" loading="lazy" data-i18n-alt="alt.palette" alt="The command box: bookmarks and open tabs, ready to search history" /></div>
           </article>
 
           <article class="tile c4" style="--c: var(--green)">
@@ -1148,10 +1149,10 @@
               <p data-i18n="t.sleep.text">Tabs you haven't looked at for half an hour leave memory. Click one and it opens where you left it.</p>
             </div>
             <div class="sleep">
-              <div class="t" style="--c: #e0683f"><i></i><span data-i18n="sleep.a">Notebook: Notes on the slow web</span><b data-i18n="sleep.open">open</b></div>
-              <div class="t zz" style="--c: #2f6ee0"><i></i><span data-i18n="sleep.b">Guide: Async streams</span><b data-i18n="sleep.zz">asleep</b></div>
-              <div class="t zz" style="--c: #1f8f57"><i></i><span data-i18n="sleep.c">Dashboard: Branch report</span><b data-i18n="sleep.zz">asleep</b></div>
-              <div class="t" style="--c: #f5c542"><i></i><span data-i18n="sleep.d">Weather: Nicosia 18°</span><b data-i18n="sleep.open">open</b></div>
+              <div class="t" style="--c: #e0683f"><i></i><span data-i18n="sleep.a">Northbound: Lofoten ridge</span><b data-i18n="sleep.open">open</b></div>
+              <div class="t zz" style="--c: #2f6ee0"><i></i><span data-i18n="sleep.b">Pulse Docs: Quickstart</span><b data-i18n="sleep.zz">asleep</b></div>
+              <div class="t zz" style="--c: #1f8f57"><i></i><span data-i18n="sleep.c">Pulse: Events dashboard</span><b data-i18n="sleep.zz">asleep</b></div>
+              <div class="t" style="--c: #f5c542"><i></i><span data-i18n="sleep.d">Weather: Lisbon 21°</span><b data-i18n="sleep.open">open</b></div>
               <p class="sum" data-i18n="sleep.sum">The new tab page shows how much memory sleeping tabs have freed.</p>
             </div>
           </article>
@@ -1282,7 +1283,7 @@
         'hero.download': "Light'ı indir",
         'hero.inside': 'Neler var?',
         'hero.note': 'Ücretsiz ve açık kaynak. macOS, Windows ve Linux.',
-        'stage.blog': 'Blog',
+        'stage.blog': 'Ürün sitesi',
         'stage.docs': 'Doküman',
         'stage.newtab': 'Yeni sekme',
         'stage.note': 'Light, açık sitenin rengini alır; çerçeve sayfanın etrafında kaybolur.',
@@ -1329,10 +1330,10 @@
         'env.hint': 'Dene: düğmeye bas, adresin yolu aynı kalır.',
         't.sleep.title': 'Sekmeler uyur, bellek boşalır',
         't.sleep.text': 'Yarım saattir bakmadığın sekmeler bellekten çıkar; tıklayınca kaldığın yerden açılır.',
-        'sleep.a': 'Defter: Yavaş web üzerine',
-        'sleep.b': 'Kılavuz: Async akışlar',
-        'sleep.c': 'Panel: Şube raporu',
-        'sleep.d': 'Hava: Lefkoşa 18°',
+        'sleep.a': 'Northbound: Lofoten yolculuğu',
+        'sleep.b': 'Pulse Docs: Hızlı başlangıç',
+        'sleep.c': 'Pulse: Olay paneli',
+        'sleep.d': 'Hava: Lizbon 21°',
         'sleep.open': 'açık',
         'sleep.zz': 'uyuyor',
         'sleep.sum': 'Yeni sekme, uyuyan sekmelerin ne kadar bellek boşalttığını gösterir.',
@@ -1380,10 +1381,10 @@
         'final.source': 'Kaynak kodu',
         'footer.a': 'Light ücretsiz ve açık kaynak. Kaynak kodu <a href="https://github.com/OlguD/light">GitHub\'da</a>.',
         'footer.b': 'Görsellerdeki siteler, hesaplar ve sayılar örnektir.',
-        'alt.blog': "Light'ta bir blog sayfası; araç çubuğu ve arka plan sitenin turuncu rengini almış",
+        'alt.blog': "Light'ta bir ürün sitesi; araç çubuğu ve arka plan sitenin pembe rengini almış",
         'alt.docs': "Light'ta koyu bir doküman sayfası; arka plan mavi tonlarında",
         'alt.newtab': "Light'ın yeni sekme sayfası: saat, sık girilen siteler ve haftalık engelleme özeti",
-        'alt.palette': "Komut kutusu: 'git' yazınca arama, GitHub yer imi ve geçmişteki GitHub sayfaları",
+        'alt.palette': "Komut kutusu: yer imleri ve açık sekmeler, aramaya hazır",
         'alt.shield': 'Engelleyici paneli: bu sayfada 6 reklam ve izleyici engellendi',
         'alt.vpn': 'VPN paneli bağlanıyor ve Almanya üzerinden bağlanıyor',
         'alt.tor': 'Tor paneli üç sunuculu devreyi haritada çiziyor',

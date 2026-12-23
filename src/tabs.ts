@@ -425,6 +425,7 @@ export class Win {
     const page = this.pageRect()
     const visible = new Set<Tab>()
     const active = this.active
+    let emulate: (() => void) | null = null
 
     if (active && this.split?.includes(active) && this.split.every((t) => t.view)) {
       const half = Math.floor((page.width - 8) / 2)
@@ -436,8 +437,8 @@ export class Win {
       if (rect) {
         const d = DEVICES[active.device as 'phone' | 'tablet']
         active.view.setBounds(rect)
-        active.wc!.enableDeviceEmulation({
-          screenPosition: 'mobile',
+        emulate = () => active.wc?.enableDeviceEmulation({
+          screenPosition: 'desktop', // 'mobile' bu Electron sürümünde görünüm genişliğini bozuyor
           screenSize: { width: d.width, height: d.height },
           viewSize: { width: d.width, height: d.height },
           viewPosition: { x: 0, y: 0 },
@@ -451,6 +452,11 @@ export class Win {
     }
 
     for (const tab of this.tabs) tab.view?.setVisible(!this.overlay && visible.has(tab))
+    // Görünürlük ve boyut değişimi öykünmeyi sıfırlayabiliyor; en son uygula, bir an sonra tekrarla
+    if (emulate) {
+      emulate()
+      setTimeout(emulate, 60)
+    }
   }
 
   // ---------- Üst katman (komut paneli, araçlar) ----------
@@ -688,6 +694,11 @@ export class Win {
     wc.on('did-finish-load', () => {
       if (!this.incognito && wc.getURL().startsWith(NEW_TAB)) this.sendStats(wc)
       if (this.tor && wc.getURL().startsWith(NEW_TAB)) this.pushTor()
+    })
+
+    // Yeniden yükleme ve gezinme cihaz öykünmesini sıfırlıyor; telefon/tablet önizlemesinde tekrar uygula
+    wc.on('dom-ready', () => {
+      if (tab.device !== 'off' && tab === this.active) this.relayout()
     })
 
     wc.on('did-change-theme-color', (_e, color) => {

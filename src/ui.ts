@@ -198,13 +198,12 @@ async function openOverlay() {
 
 function closeOverlay() {
   if (!body.classList.contains('overlay')) return
-  palette.hidden = true
+  hidePalette()
   tools.hidden = true
   kalkanPanel.hidden = true
   vpnPanel.hidden = true
   torPanel.hidden = true
-  torPanel.hidden = true
-  body.classList.remove('overlay')
+  body.classList.remove('overlay', 'omni-open')
   $('#snapshots').replaceChildren()
   api.closeOverlay()
 }
@@ -216,6 +215,11 @@ document.addEventListener('keydown', (e) => {
 
 // ---------- Komut paneli ----------
 
+function hidePalette() {
+  palette.hidden = true
+  body.classList.remove('omni-open')
+}
+
 interface Item {
   html: string
   run: () => void
@@ -225,7 +229,8 @@ let paletteNewTab = false
 let items: Item[] = []
 let sel = 0
 
-async function openPalette(text: string, newTab: boolean) {
+// anchored: adres çubuğuna tıklanınca panel ortada değil, çubuğun yerinde açılır
+async function openPalette(text: string, newTab: boolean, anchored = false) {
   kalkanPanel.hidden = true
   vpnPanel.hidden = true
   torPanel.hidden = true
@@ -234,6 +239,15 @@ async function openPalette(text: string, newTab: boolean) {
   paletteNewTab = newTab
   tools.hidden = true
   await openOverlay()
+  body.classList.toggle('omni-open', anchored)
+  palette.classList.toggle('anchored', anchored)
+  if (anchored) {
+    const r = $('#omni').getBoundingClientRect()
+    const width = Math.min(Math.max(r.width, 560), innerWidth - r.left - 10)
+    Object.assign(palette.style, { left: r.left + 'px', top: r.top + 'px', width: width + 'px' })
+  } else {
+    Object.assign(palette.style, { left: '', top: '', width: '' })
+  }
   palette.hidden = false
   q.value = text
   q.placeholder = newTab ? 'Yeni sekmede ara ya da adres yaz' : 'Ara, adres yaz ya da sekme bul'
@@ -377,7 +391,7 @@ q.onkeydown = (e) => {
   }
 }
 
-$('#omni').onclick = () => openPalette(activeTab()?.url ?? '', false)
+$('#omni').onclick = () => openPalette(activeTab()?.url ?? '', false, true)
 
 // ---------- Araçlar paneli ----------
 
@@ -387,7 +401,7 @@ async function openTools() {
   torPanel.hidden = true
   pwPanel.hidden = true
   impPanel.hidden = true
-  palette.hidden = true
+  hidePalette()
   await openOverlay()
   $('#tools-main').hidden = false
   $('#env-editor').hidden = true
@@ -462,7 +476,7 @@ function anchorPanel(panel: HTMLElement, button: HTMLElement) {
 }
 
 async function openKalkan() {
-  palette.hidden = true
+  hidePalette()
   tools.hidden = true
   vpnPanel.hidden = true
   torPanel.hidden = true
@@ -675,7 +689,7 @@ function clock(since: number) {
 }
 
 async function openVpn() {
-  palette.hidden = true
+  hidePalette()
   tools.hidden = true
   kalkanPanel.hidden = true
   await openOverlay()
@@ -961,7 +975,7 @@ const torMap = (() => {
 
 async function openTor() {
   if (!state?.tor) return
-  palette.hidden = true
+  hidePalette()
   tools.hidden = true
   kalkanPanel.hidden = true
   vpnPanel.hidden = true
@@ -1036,7 +1050,7 @@ const ICON_TRASH = '<svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M
 let pwItems: PasswordList['items'] = []
 
 async function hidePanelsAndOverlay() {
-  palette.hidden = true
+  hidePalette()
   tools.hidden = true
   kalkanPanel.hidden = true
   vpnPanel.hidden = true
