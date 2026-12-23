@@ -6,12 +6,17 @@ name: Sürüm
 on:
   push:
     branches: [main]
-    paths: ['package.json']
+    paths: ['package.json', 'package-lock.json', '.github/workflows/release.yml']
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# Aynı anda tek sürüm işi çalışsın; sıradaki beklesin
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -28,8 +33,13 @@ jobs:
         run: |
           TAG="v$(node -p "require('./package.json').version")"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            # Etiketle gelindiyse dosyalar yine yüklensin; main'den gelindiyse bu sürüm zaten var
-            if [ "$GITHUB_REF_TYPE" = "tag" ]; then echo "skip=false" >> "$GITHUB_OUTPUT"; else echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+            # Sürüm var: üç sistemin dosyası da yüklüyse dokunma, eksik varsa yeniden derle
+            ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            if echo "$ASSETS" | grep -q '\.dmg$' && echo "$ASSETS" | grep -q '\.exe$' && echo "$ASSETS" | grep -q '\.AppImage$'; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "skip=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             gh release create "$TAG" --target "$GITHUB_SHA" --title "Hafif ${TAG#v}" \
               --notes "Kurulum dosyaları aşağıda. macOS sürümü imzasızdır; ilk açılışta Sistem Ayarları › Gizlilik ve Güvenlik › Yine de Aç adımı gerekir."
