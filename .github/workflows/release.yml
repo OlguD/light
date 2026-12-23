@@ -1,6 +1,6 @@
 # Sürüm: package.json'daki "version" değişip main'e gönderilince (ya da "v0.1.0" gibi bir etiket
 # gönderilince) üç sistem için kurulum paketleri derlenir ve GitHub Releases'a yüklenir.
-# Aynı sürüm zaten yayınlandıysa hiçbir şey yapılmaz. Hafif'in otomatik güncellemesi buradan okur.
+# Aynı sürüm zaten yayınlandıysa hiçbir şey yapılmaz. Light'ın otomatik güncellemesi buradan okur.
 name: Sürüm
 
 on:
@@ -41,8 +41,8 @@ jobs:
               echo "skip=false" >> "$GITHUB_OUTPUT"
             fi
           else
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "Hafif ${TAG#v}" \
-              --notes "Kurulum dosyaları aşağıda. macOS sürümü imzasızdır; ilk açılışta Sistem Ayarları › Gizlilik ve Güvenlik › Yine de Aç adımı gerekir."
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Light ${TAG#v}" \
+              --notes "Installers are below. The macOS build is not signed yet: on first launch open System Settings › Privacy & Security and click Open Anyway."
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 

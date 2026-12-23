@@ -45,11 +45,11 @@ async function checkMac(manual: boolean) {
     const asset = (release.assets ?? []).find((a: { name: string }) => a.name.endsWith(`${arch}.dmg`))
     if (!latest || !newer(latest, app.getVersion()) || !asset) {
       set({ status: 'current', latest })
-      if (manual) notify(`Hafif güncel (${app.getVersion()})`)
+      if (manual) notify(`Light güncel (${app.getVersion()})`)
       return
     }
     set({ status: 'available', latest })
-    notify(`Hafif ${latest} çıktı`, { label: 'İndir ve aç', run: () => downloadDmg(asset.browser_download_url, asset.name) })
+    notify(`Light ${latest} çıktı`, { label: 'İndir ve aç', run: () => downloadDmg(asset.browser_download_url, asset.name) })
   } catch {
     set({ status: 'error' })
     if (manual) notify('Güncellemeler denetlenemedi')
@@ -63,7 +63,7 @@ async function downloadDmg(url: string, name: string) {
     const file = path.join(app.getPath('downloads'), name)
     fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()))
     set({ status: 'downloaded' })
-    notify('Kurulum dosyası açılıyor: Hafif\'i Uygulamalar klasörüne sürükle')
+    notify('Kurulum dosyası açılıyor: Light\'ı Uygulamalar klasörüne sürükle')
     shell.openPath(file)
   } catch {
     set({ status: 'error' })
@@ -82,11 +82,11 @@ async function setupAuto() {
   autoUpdater.on('error', () => set({ status: 'error' }))
   autoUpdater.on('update-downloaded', (u) => {
     set({ status: 'downloaded', latest: u.version })
-    notify(`Hafif ${u.version} hazır`, { label: 'Yeniden başlat', run: () => autoUpdater.quitAndInstall() })
+    notify(`Light ${u.version} hazır`, { label: 'Yeniden başlat', run: () => autoUpdater.quitAndInstall() })
   })
   return (manual: boolean) =>
     autoUpdater.checkForUpdates().then((r) => {
-      if (manual && (!r || !r.isUpdateAvailable)) notify(`Hafif güncel (${app.getVersion()})`)
+      if (manual && (!r || !r.isUpdateAvailable)) notify(`Light güncel (${app.getVersion()})`)
     }).catch(() => manual && notify('Güncellemeler denetlenemedi'))
 }
 
@@ -101,6 +101,6 @@ export async function startUpdates(fn: Notify) {
 }
 
 export function checkForUpdates() {
-  if (!app.isPackaged) return notify('Güncellemeler kurulum paketinden açılan Hafif\'te çalışır')
+  if (!app.isPackaged) return notify('Güncellemeler kurulum paketinden açılan Light\'ta çalışır')
   check(true)
 }

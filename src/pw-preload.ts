@@ -55,7 +55,7 @@ function hideMenu() {
 
 function showMenu(anchor: HTMLInputElement, accounts: Account[], pair: { user: HTMLInputElement | null; pw: HTMLInputElement }) {
   hideMenu()
-  host = document.createElement('hafif-sifre')
+  host = document.createElement('light-sifre')
   root = host.attachShadow({ mode: 'closed' })
   const r = anchor.getBoundingClientRect()
   root.innerHTML = `<style>
@@ -76,7 +76,7 @@ function showMenu(anchor: HTMLInputElement, accounts: Account[], pair: { user: H
   menu.style.top = `${r.bottom + 4}px`
   const head = document.createElement('div')
   head.className = 'h'
-  head.textContent = 'Hafif · kayıtlı hesaplar'
+  head.textContent = 'Light · kayıtlı hesaplar'
   menu.append(head)
   for (const a of accounts) {
     const b = document.createElement('button')

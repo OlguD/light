@@ -2,7 +2,7 @@
 // Tarayıcı tarafından sayfaya eklenir; sayfanın kendi koduyla karışmaz.
 
 (() => {
-  if (document.getElementById('hafif-json')) return
+  if (document.getElementById('light-json')) return
   const raw = document.body.innerText
   if (raw.length > 8_000_000) return // çok büyük yanıtları olduğu gibi bırak
 
@@ -15,28 +15,28 @@
 
   const css = `
   html,body{margin:0;background:#0d0f14;color:#e6e8ee}
-  #hafif-json{font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-  #hafif-json .bar{position:sticky;top:0;display:flex;gap:6px;align-items:center;padding:10px 16px;background:rgba(13,15,20,.92);backdrop-filter:blur(12px);border-bottom:1px solid #1f232c;font:500 12.5px system-ui,sans-serif;z-index:1}
-  #hafif-json .bar button{font:inherit;color:#c9cdd6;background:transparent;border:0;border-radius:6px;padding:6px 10px;cursor:pointer}
-  #hafif-json .bar button:hover{background:#1c2029}
-  #hafif-json .bar button.on{background:#2a3142;color:#fff}
-  #hafif-json .bar .info{margin-left:auto;color:#7b8291}
-  #hafif-json .tree{padding:14px 20px 40px}
-  #hafif-json pre{margin:0;padding:14px 20px;white-space:pre-wrap;word-break:break-all}
-  #hafif-json details{margin-left:18px}
-  #hafif-json .tree>details{margin-left:0}
-  #hafif-json summary{cursor:pointer;list-style:none;margin-left:-14px}
-  #hafif-json summary::before{content:'▸';display:inline-block;width:14px;color:#5d6575;transition:transform .12s}
-  #hafif-json details[open]>summary::before{transform:rotate(90deg)}
-  #hafif-json details[open]>summary .peek{display:none}
-  #hafif-json .row{margin-left:18px}
-  #hafif-json .k{color:#8fb4ff}
-  #hafif-json .s{color:#a5d98b}
-  #hafif-json .n{color:#f2b56b}
-  #hafif-json .b{color:#d79cf2}
-  #hafif-json .z{color:#7b8291}
-  #hafif-json .peek{color:#5d6575}
-  #hafif-json .s a{color:inherit}
+  #light-json{font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  #light-json .bar{position:sticky;top:0;display:flex;gap:6px;align-items:center;padding:10px 16px;background:rgba(13,15,20,.92);backdrop-filter:blur(12px);border-bottom:1px solid #1f232c;font:500 12.5px system-ui,sans-serif;z-index:1}
+  #light-json .bar button{font:inherit;color:#c9cdd6;background:transparent;border:0;border-radius:6px;padding:6px 10px;cursor:pointer}
+  #light-json .bar button:hover{background:#1c2029}
+  #light-json .bar button.on{background:#2a3142;color:#fff}
+  #light-json .bar .info{margin-left:auto;color:#7b8291}
+  #light-json .tree{padding:14px 20px 40px}
+  #light-json pre{margin:0;padding:14px 20px;white-space:pre-wrap;word-break:break-all}
+  #light-json details{margin-left:18px}
+  #light-json .tree>details{margin-left:0}
+  #light-json summary{cursor:pointer;list-style:none;margin-left:-14px}
+  #light-json summary::before{content:'▸';display:inline-block;width:14px;color:#5d6575;transition:transform .12s}
+  #light-json details[open]>summary::before{transform:rotate(90deg)}
+  #light-json details[open]>summary .peek{display:none}
+  #light-json .row{margin-left:18px}
+  #light-json .k{color:#8fb4ff}
+  #light-json .s{color:#a5d98b}
+  #light-json .n{color:#f2b56b}
+  #light-json .b{color:#d79cf2}
+  #light-json .z{color:#7b8291}
+  #light-json .peek{color:#5d6575}
+  #light-json .s a{color:inherit}
   `
 
   const el = (tag, cls, text) => {
@@ -91,7 +91,7 @@
   }
 
   const root = el('div')
-  root.id = 'hafif-json'
+  root.id = 'light-json'
   const style = el('style')
   style.textContent = css
 

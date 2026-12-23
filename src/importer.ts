@@ -71,7 +71,7 @@ function readBookmarks(dir: string) {
 function readHistory(dir: string, limit = 5000) {
   const src = path.join(dir, 'History')
   if (!fs.existsSync(src)) return []
-  const copy = path.join(app.getPath('temp'), `hafif-history-${Date.now()}.sqlite`)
+  const copy = path.join(app.getPath('temp'), `light-history-${Date.now()}.sqlite`)
   fs.copyFileSync(src, copy)
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires

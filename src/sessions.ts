@@ -20,7 +20,7 @@ const decisions = new Map<string, boolean>()
 
 function setup(ses: Session) {
   // Şifre doldurma / kaydetme betiği (Tor oturumlarına eklenmez)
-  ses.registerPreloadScript({ type: 'frame', id: 'hafif-sifre', filePath: path.join(__dirname, 'pw-preload.js') })
+  ses.registerPreloadScript({ type: 'frame', id: 'light-sifre', filePath: path.join(__dirname, 'pw-preload.js') })
 
   // Siteler bizi Electron değil, normal Chrome olarak görsün.
   const name = app.getName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

@@ -575,7 +575,7 @@ export class Win {
         host = new URL(wc.getURL()).hostname || host
       } catch {}
       const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '.')
-      const file = path.join(app.getPath('downloads'), `Hafif ${host} ${stamp}.png`)
+      const file = path.join(app.getPath('downloads'), `Light ${host} ${stamp}.png`)
       await fs.writeFile(file, image.toPNG())
       this.toast(full ? 'Tam sayfa görüntüsü kopyalandı ve İndirilenler’e kaydedildi' : 'Ekran görüntüsü kopyalandı ve İndirilenler’e kaydedildi', {
         label: 'Göster',
@@ -605,7 +605,7 @@ export class Win {
   private sendStats(wc: WebContents) {
     const data = JSON.stringify({ ...summary(), sites: topSites(8) })
     wc.executeJavaScriptInIsolatedWorld(1003, [
-      { code: `document.documentElement.dataset.stats = ${JSON.stringify(data)}; document.dispatchEvent(new Event('hafif-stats'))` },
+      { code: `document.documentElement.dataset.stats = ${JSON.stringify(data)}; document.dispatchEvent(new Event('light-stats'))` },
     ]).catch(() => {})
   }
 
@@ -617,7 +617,7 @@ export class Win {
       if (t.wc && t.wc.getURL().startsWith(NEW_TAB) && !t.wc.isLoading())
         t.wc
           .executeJavaScriptInIsolatedWorld(1003, [
-            { code: `document.documentElement.dataset.tor = ${JSON.stringify(data)}; document.dispatchEvent(new Event('hafif-tor'))` },
+            { code: `document.documentElement.dataset.tor = ${JSON.stringify(data)}; document.dispatchEvent(new Event('light-tor'))` },
           ])
           .catch(() => {})
     }

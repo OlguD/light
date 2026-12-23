@@ -145,7 +145,7 @@ function render(s: UIState) {
   if (!kalkanPanel.hidden) renderKalkan()
 
   // Araçlar: varsayılan tarayıcı ve sürüm
-  $('#default-label').textContent = s.defaultBrowser ? 'Varsayılan tarayıcı: Hafif' : 'Varsayılan tarayıcı yap'
+  $('#default-label').textContent = s.defaultBrowser ? 'Varsayılan tarayıcı: Light' : 'Varsayılan tarayıcı yap'
   $<HTMLButtonElement>('#default-row').disabled = s.defaultBrowser
   const u = s.update
   $('#version-label').textContent =
@@ -1072,7 +1072,7 @@ function renderPasswords(available = true) {
     return
   }
   if (!shown.length) {
-    list.innerHTML = `<p class="empty">${needle ? 'Eşleşen hesap yok.' : 'Henüz kayıtlı şifre yok. Bir siteye giriş yapınca Hafif kaydetmeyi soracak.'}</p>`
+    list.innerHTML = `<p class="empty">${needle ? 'Eşleşen hesap yok.' : 'Henüz kayıtlı şifre yok. Bir siteye giriş yapınca Light kaydetmeyi soracak.'}</p>`
     return
   }
   for (const p of shown) {

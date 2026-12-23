@@ -60,7 +60,7 @@ function findFile(dir: string, name: string): string | null {
 }
 
 function installed() {
-  const bin = process.env.HAFIF_TOR_BIN || findFile(path.join(root(), 'paket'), process.platform === 'win32' ? 'tor.exe' : 'tor')
+  const bin = process.env.LIGHT_TOR_BIN || findFile(path.join(root(), 'paket'), process.platform === 'win32' ? 'tor.exe' : 'tor')
   if (!bin || !fs.existsSync(bin)) return null
   const geo = findFile(path.join(root(), 'paket'), 'geoip')
   const geo6 = findFile(path.join(root(), 'paket'), 'geoip6')
@@ -239,7 +239,7 @@ async function connectControl(port: number): Promise<Control> {
 }
 
 async function launch(): Promise<number> {
-  if (!installed() && !process.env.HAFIF_TOR_BIN) await installTor()
+  if (!installed() && !process.env.LIGHT_TOR_BIN) await installTor()
   const files = installed()
   if (!files) throw new Error('Tor bulunamadı')
 
@@ -254,7 +254,7 @@ async function launch(): Promise<number> {
     '--DataDirectory', dataDir(),
     '--ClientOnly', '1',
     '--Log', 'notice stdout',
-    '--__OwningControllerProcess', String(process.pid), // Hafif kapanırsa tor da kapanır
+    '--__OwningControllerProcess', String(process.pid), // Light kapanırsa tor da kapanır
   ]
   if (files.geo) args.push('--GeoIPFile', files.geo)
   if (files.geo6) args.push('--GeoIPv6File', files.geo6)

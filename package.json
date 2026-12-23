@@ -1,8 +1,8 @@
 {
-  "name": "hafif",
-  "productName": "Hafif",
-  "version": "0.1.1",
-  "description": "Hafif, hızlı ve sade bir masaüstü tarayıcı",
+  "name": "light",
+  "productName": "Light",
+  "version": "0.2.0",
+  "description": "A light, fast desktop browser: extensions, private windows and developer tools, with a built-in ad blocker, VPN, Tor and password manager.",
   "main": "dist/main.js",
   "private": true,
   "scripts": {
@@ -24,8 +24,7 @@
     "typescript": "^5.9.0"
   },
   "author": {
-    "name": "OlguD",
-    "email": "olgud@users.noreply.github.com"
+    "name": "Light"
   },
   "homepage": "https://olgud.github.io/light/",
   "repository": {
@@ -33,9 +32,9 @@
     "url": "https://github.com/OlguD/light.git"
   },
   "build": {
-    "appId": "io.github.olgud.hafif",
-    "productName": "Hafif",
-    "copyright": "© 2026 OlguD",
+    "appId": "io.github.olgud.light",
+    "productName": "Light",
+    "copyright": "© 2026 Light",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -47,7 +46,7 @@
     ],
     "protocols": [
       {
-        "name": "Web sayfası",
+        "name": "Web page",
         "schemes": [
           "http",
           "https"
@@ -60,7 +59,7 @@
           "html",
           "htm"
         ],
-        "name": "HTML belgesi",
+        "name": "HTML document",
         "role": "Viewer"
       }
     ],
@@ -90,14 +89,14 @@
       "category": "public.app-category.productivity",
       "identity": "-",
       "hardenedRuntime": false,
-      "artifactName": "Hafif-mac-${arch}.${ext}",
+      "artifactName": "Light-mac-${arch}.${ext}",
       "extendInfo": {
-        "NSCameraUsageDescription": "Siteler kamera istediğinde",
-        "NSMicrophoneUsageDescription": "Siteler mikrofon istediğinde"
+        "NSCameraUsageDescription": "When a site asks for the camera",
+        "NSMicrophoneUsageDescription": "When a site asks for the microphone"
       }
     },
     "dmg": {
-      "title": "Hafif"
+      "title": "Light"
     },
     "win": {
       "target": [
@@ -108,12 +107,12 @@
           ]
         }
       ],
-      "artifactName": "Hafif-Setup-${arch}.${ext}"
+      "artifactName": "Light-Setup-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "shortcutName": "Hafif"
+      "shortcutName": "Light"
     },
     "linux": {
       "target": [
@@ -131,9 +130,9 @@
         }
       ],
       "category": "Network;WebBrowser",
-      "maintainer": "OlguD <olgud@users.noreply.github.com>",
-      "executableName": "hafif",
-      "artifactName": "Hafif-linux-${arch}.${ext}",
+      "maintainer": "Light <light@users.noreply.github.com>",
+      "executableName": "light",
+      "artifactName": "Light-linux-${arch}.${ext}",
       "mimeTypes": [
         "x-scheme-handler/http",
         "x-scheme-handler/https",
@@ -141,13 +140,13 @@
       ],
       "desktop": {
         "entry": {
-          "StartupWMClass": "Hafif"
+          "StartupWMClass": "Light"
         }
       },
       "syncDesktopName": true
     }
   },
-  "desktopName": "hafif.desktop",
+  "desktopName": "light.desktop",
   "keywords": [
     "browser",
     "tarayıcı",

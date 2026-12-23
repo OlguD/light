@@ -260,7 +260,7 @@ ipcMain.handle('pw:action', async (e, action: string, id?: string) => {
       detail: 'Dosyaya erişen herkes şifrelerini görebilir. Başka bir şifre yöneticisine aktardıktan sonra dosyayı sil.',
     })
     if (ok.response !== 1) return null
-    const r = await dialog.showSaveDialog(w.window, { defaultPath: 'hafif-sifreler.csv' })
+    const r = await dialog.showSaveDialog(w.window, { defaultPath: 'light-sifreler.csv' })
     if (r.canceled || !r.filePath) return null
     exportCsv(r.filePath)
     return true
@@ -293,7 +293,7 @@ onBlockedChange((wcId) => {
 
 // ---------- Varsayılan tarayıcı: dışarıdan gelen bağlantılar ----------
 
-// Tek Hafif çalışsın; ikinci açılışın adresi var olan pencerede açılır.
+// Tek Light çalışsın; ikinci açılışın adresi var olan pencerede açılır.
 if (!app.requestSingleInstanceLock()) app.quit()
 
 const pendingLinks: string[] = []
@@ -327,17 +327,17 @@ export function isDefaultBrowser() {
 }
 
 function makeDefaultBrowser(w: Win) {
-  if (!app.isPackaged) return w.toast('Varsayılan tarayıcı, Hafif kurulum paketinden açıldığında ayarlanabilir')
+  if (!app.isPackaged) return w.toast('Varsayılan tarayıcı, Light kurulum paketinden açıldığında ayarlanabilir')
   app.setAsDefaultProtocolClient('http')
   app.setAsDefaultProtocolClient('https')
   // Windows 10+ uygulamanın kendini varsayılan yapmasına izin vermez; ayarlar sayfası açılır
   if (process.platform === 'win32') {
     shell.openExternal('ms-settings:defaultapps')
-    return w.toast('Windows ayarlarında Web tarayıcısı olarak Hafif\'i seç', undefined, 9000)
+    return w.toast('Windows ayarlarında Web tarayıcısı olarak Light\'ı seç', undefined, 9000)
   }
   setTimeout(() => {
     resetDefaultBrowserCache()
-    w.toast(isDefaultBrowser() ? 'Hafif artık varsayılan tarayıcın' : 'Sistem onayını bekliyor')
+    w.toast(isDefaultBrowser() ? 'Light artık varsayılan tarayıcın' : 'Sistem onayını bekliyor')
     windows.forEach((x) => x.sendState())
   }, 1500)
 }

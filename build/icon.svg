@@ -16,7 +16,7 @@
       <circle cx="800" cy="430" r="400" fill="url(#g2)"/>
       <circle cx="540" cy="930" r="430" fill="url(#g3)"/>
       <rect x="100" y="100" width="824" height="824" fill="url(#sheen)"/>
-      <path d="M430 300 V724 M430 548 C430 470 486 436 543 436 C603 436 640 478 640 546 V724" fill="none" stroke="url(#mark)" stroke-width="86" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M438 300 V716 H640" fill="none" stroke="url(#mark)" stroke-width="92" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
     <rect x="101.5" y="101.5" width="821" height="821" rx="185" fill="none" stroke="#fff" stroke-opacity="0.13" stroke-width="3"/>
   </g>

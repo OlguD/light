@@ -1,5 +1,5 @@
 // Yeni sekme sayfası: saat, sık girdiğin siteler ve Kalkan'ın haftalık özeti.
-// Veriyi tarayıcı yükleme bittiğinde <html data-stats> içine koyar ve "hafif-stats" olayını yollar.
+// Veriyi tarayıcı yükleme bittiğinde <html data-stats> içine koyar ve "light-stats" olayını yollar.
 
 if (location.search.includes('incognito')) document.documentElement.classList.add('incognito')
 if (location.search.includes('tor')) document.documentElement.classList.add('tor')
@@ -102,11 +102,11 @@ function render() {
   document.querySelector('main').classList.add('ready')
 }
 
-document.addEventListener('hafif-stats', render)
+document.addEventListener('light-stats', render)
 
 // Tor penceresi: bağlanma durumu
 const names = new Intl.DisplayNames(['tr'], { type: 'region' })
-document.addEventListener('hafif-tor', () => {
+document.addEventListener('light-tor', () => {
   let t
   try {
     t = JSON.parse(document.documentElement.dataset.tor || '{}')
