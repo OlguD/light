@@ -1,13 +1,15 @@
-# Sürüm: package.json'daki "version" değişip main'e gönderilince (ya da "v0.1.0" gibi bir etiket
-# gönderilince) üç sistem için kurulum paketleri derlenir ve GitHub Releases'a yüklenir.
-# Aynı sürüm zaten yayınlandıysa hiçbir şey yapılmaz. Light'ın otomatik güncellemesi buradan okur.
+# Sürüm: package.json'daki "version" değişip main'e gönderilince üç sistem için kurulum
+# paketleri derlenir ve GitHub Releases'a yüklenir. Sadece eksik olan sistemler derlenir;
+# GitHub'ın makine kuyruğu yüzünden biri eksik kalırsa her gece kendiliğinden yeniden denenir.
+# Light'ın otomatik güncellemesi buradan okur.
 name: Sürüm
 
 on:
   push:
     branches: [main]
     paths: ['package.json', 'package-lock.json', '.github/workflows/release.yml']
-    tags: ['v*']
+  schedule:
+    - cron: '17 2 * * *'
   workflow_dispatch:
 
 permissions:
@@ -20,40 +22,39 @@ concurrency:
 
 jobs:
   release:
-    name: Sürüm sayfasını aç
+    name: Sürüm sayfası ve eksikler
     runs-on: ubuntu-latest
     outputs:
-      skip: ${{ steps.tag.outputs.skip }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
-      - name: Sürümü bul, yoksa oluştur
-        id: tag
+      - name: Sürümü bul ya da oluştur, eksik sistemleri listele
+        id: plan
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v$(node -p "require('./package.json').version")"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            # Sürüm var: üç sistemin dosyası da yüklüyse dokunma, eksik varsa yeniden derle
-            ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
-            if echo "$ASSETS" | grep -q '\.dmg$' && echo "$ASSETS" | grep -q '\.exe$' && echo "$ASSETS" | grep -q '\.AppImage$'; then
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "skip=false" >> "$GITHUB_OUTPUT"
-            fi
-          else
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --target "$GITHUB_SHA" --title "Light ${TAG#v}" \
               --notes "Installers are below. The macOS build is not signed yet: on first launch open System Settings › Privacy & Security and click Open Anyway."
-            echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
+          ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          M=()
+          echo "$ASSETS" | grep -q '\.dmg$' || M+=('"macos-latest"')
+          echo "$ASSETS" | grep -q '\.exe$' || M+=('"windows-latest"')
+          echo "$ASSETS" | grep -q '\.AppImage$' || M+=('"ubuntu-latest"')
+          MATRIX="[$(IFS=,; echo "${M[*]}")]"
+          echo "Eksik: $MATRIX"
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
 
   build:
     name: Derle (${{ matrix.os }})
     needs: release
-    if: needs.release.outputs.skip != 'true'
+    if: needs.release.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(needs.release.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
