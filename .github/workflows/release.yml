@@ -1,10 +1,14 @@
-# Sürüm: "v0.1.0" gibi bir etiket gönderilince üç sistem için kurulum paketleri derlenir
-# ve GitHub Releases'a yüklenir. Hafif'in otomatik güncellemesi buradan okur.
+# Sürüm: package.json'daki "version" değişip main'e gönderilince (ya da "v0.1.0" gibi bir etiket
+# gönderilince) üç sistem için kurulum paketleri derlenir ve GitHub Releases'a yüklenir.
+# Aynı sürüm zaten yayınlandıysa hiçbir şey yapılmaz. Hafif'in otomatik güncellemesi buradan okur.
 name: Sürüm
 
 on:
   push:
+    branches: [main]
+    paths: ['package.json']
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,18 +17,29 @@ jobs:
   release:
     name: Sürüm sayfasını aç
     runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.tag.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
-      - name: Sürümü oluştur (varsa dokunma)
+      - name: Sürümü bul, yoksa oluştur
+        id: tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" --title "Hafif ${GITHUB_REF_NAME#v}" --notes "Kurulum dosyaları aşağıda. macOS sürümü imzasızdır; ilk açılışta Sistem Ayarları › Gizlilik ve Güvenlik › Yine de Aç adımı gerekir."
+          TAG="v$(node -p "require('./package.json').version")"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Etiketle gelindiyse dosyalar yine yüklensin; main'den gelindiyse bu sürüm zaten var
+            if [ "$GITHUB_REF_TYPE" = "tag" ]; then echo "skip=false" >> "$GITHUB_OUTPUT"; else echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Hafif ${TAG#v}" \
+              --notes "Kurulum dosyaları aşağıda. macOS sürümü imzasızdır; ilk açılışta Sistem Ayarları › Gizlilik ve Güvenlik › Yine de Aç adımı gerekir."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
 
   build:
     name: Derle (${{ matrix.os }})
     needs: release
+    if: needs.release.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:

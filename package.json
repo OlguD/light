@@ -147,5 +147,13 @@
       "syncDesktopName": true
     }
   },
-  "desktopName": "hafif.desktop"
+  "desktopName": "hafif.desktop",
+  "keywords": [
+    "browser",
+    "tarayıcı",
+    "electron",
+    "tor",
+    "vpn",
+    "adblock"
+  ]
 }

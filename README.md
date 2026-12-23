@@ -31,14 +31,14 @@ Sayfaları Chromium motoru çizer (Electron üzerinden); bu proje etrafındaki k
 
 ## Sürüm yayınlama
 
-`package.json` içindeki sürümü artır, etiketi gönder:
+`package.json` içindeki sürümü artırıp main'e göndermek yeterli:
 
 ```bash
-npm version patch          # 0.1.0 → 0.1.1, etiketi de açar
-git push --follow-tags
+npm version patch --no-git-tag-version   # 0.1.0 → 0.1.1
+git commit -am "Hafif 0.1.1" && git push
 ```
 
-GitHub Actions üç sistem için paketleri derleyip Releases'a yükler (`.github/workflows/release.yml`). Tanıtım sayfası `site/` klasöründen GitHub Pages'e yayınlanır (`pages.yml`).
+GitHub Actions sürümü açar, üç sistem için paketleri derleyip Releases'a yükler (`.github/workflows/release.yml`). Tanıtım sayfası `site/` klasöründen GitHub Pages'e yayınlanır (`pages.yml`).
 
 ## Kısayollar (Mac'te ⌘, Windows/Linux'ta Ctrl)
 
