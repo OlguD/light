@@ -20,6 +20,8 @@ let proc: ChildProcess | null = null
 let control: Control | null = null
 let socksPort = 0
 let starting: Promise<number> | null = null
+let startingRun = 0
+let run = 0 // stopTor her çağrıldığında artar; eski başlatma işi kendini iptal eder
 let pollTimer: NodeJS.Timeout | null = null
 
 const root = () => path.join(app.getPath('userData'), 'tor')
@@ -131,6 +133,17 @@ async function installTor() {
   fs.rmSync(archive, { force: true })
 }
 
+// Apple Silicon, kod imzası bozuk programları çalıştırmadan öldürür. Tor'un macOS paketindeki "tor"
+// dosyası böyle geliyor. Paketin kendisi yukarıda Tor ekibinin imzasıyla doğrulandı; burada sadece
+// bu bilgisayar için yerel (ad-hoc) kod imzası yenilenir.
+async function repairSignature(bin: string) {
+  if (process.platform !== 'darwin') return
+  const codesign = (...args: string[]) =>
+    new Promise<boolean>((resolve) => execFile('/usr/bin/codesign', [...args, bin], (err) => resolve(!err)))
+  if (await codesign('--verify')) return
+  if (!(await codesign('--force', '--sign', '-'))) throw new Error('Tor bu Mac için imzalanamadı')
+}
+
 // ---------- Control port ----------
 
 class Control {
@@ -238,15 +251,22 @@ async function connectControl(port: number): Promise<Control> {
   throw new Error('Tor denetim bağlantısı kurulamadı')
 }
 
-async function launch(): Promise<number> {
+async function launch(id: number): Promise<number> {
+  const cancelled = () => {
+    if (id !== run) throw new Error('İptal edildi')
+  }
+  cancelled()
   if (!installed() && !process.env.LIGHT_TOR_BIN) await installTor()
+  cancelled() // indirme sürerken Tor penceresi kapatıldıysa başlatma
   const files = installed()
   if (!files) throw new Error('Tor bulunamadı')
+  if (!process.env.LIGHT_TOR_BIN) await repairSignature(files.bin)
 
   set({ status: 'starting', progress: 0, step: 'Tor başlatılıyor', error: '', circuit: [], exitIp: '' })
   fs.mkdirSync(dataDir(), { recursive: true })
   const sp = await freePort()
   const cp = await freePort()
+  cancelled()
   const args = [
     '--SocksPort', `127.0.0.1:${sp}`,
     '--ControlPort', `127.0.0.1:${cp}`,
@@ -261,23 +281,35 @@ async function launch(): Promise<number> {
   if (info.exitCountry) args.push('--ExitNodes', `{${info.exitCountry.toLowerCase()}}`, '--StrictNodes', '1')
 
   const libDir = path.dirname(files.bin)
-  proc = spawn(files.bin, args, {
+  const child = spawn(files.bin, args, {
     env: { ...process.env, LD_LIBRARY_PATH: libDir, DYLD_LIBRARY_PATH: libDir },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   })
+  proc = child
 
   return new Promise<number>((resolve, reject) => {
     let done = false
-    proc!.stdout!.setEncoding('utf8')
-    proc!.stdout!.on('data', async (chunk: string) => {
+    child.on('error', (e) => {
+      if (proc === child) proc = null
+      reject(new Error(`Tor başlatılamadı (${e.message})`))
+    })
+    child.stderr!.resume()
+    child.stdout!.setEncoding('utf8')
+    child.stdout!.on('data', async (chunk: string) => {
+      if (proc !== child) return
       for (const m of chunk.matchAll(/Bootstrapped (\d+)%(?: \(([\w-]+)\))?/g)) {
         const progress = Number(m[1])
         set({ progress, step: stepFor(m[2] ?? '') })
         if (progress === 100 && !done) {
           done = true
           try {
-            control = await connectControl(cp)
+            const c = await connectControl(cp)
+            if (proc !== child) {
+              c.close()
+              throw new Error('İptal edildi')
+            }
+            control = c
             socksPort = sp
             set({ status: 'on', step: 'Hazır' })
             refreshCircuit()
@@ -289,15 +321,16 @@ async function launch(): Promise<number> {
         }
       }
     })
-    proc!.on('exit', (code) => {
+    child.on('exit', (code) => {
+      if (!done) reject(new Error(`Tor başlatılamadı (çıkış kodu ${code})`))
+      if (proc !== child) return // durdurulmuş eski süreç; yenisine dokunma
       proc = null
       control?.close()
       control = null
       socksPort = 0
       if (pollTimer) clearInterval(pollTimer)
       pollTimer = null
-      if (!done) reject(new Error(`Tor başlatılamadı (çıkış kodu ${code})`))
-      else if (info.status !== 'off') set({ status: 'error', error: 'Tor beklenmedik şekilde kapandı', circuit: [] })
+      if (done && info.status !== 'off') set({ status: 'error', error: 'Tor beklenmedik şekilde kapandı', circuit: [] })
     })
   })
 }
@@ -305,19 +338,28 @@ async function launch(): Promise<number> {
 // Tor hazır olduğunda SOCKS portunu döner; gerekirse indirir ve başlatır.
 export function startTor(): Promise<number> {
   if (socksPort && proc) return Promise.resolve(socksPort)
-  if (!starting) {
-    starting = launch()
-      .catch((e: Error) => {
+  if (starting && startingRun === run) return starting
+  const id = run
+  const previous = starting // iptal edilmiş ama hâlâ süren iş (ör. indirme) önce bitsin
+  startingRun = id
+  const job: Promise<number> = (previous ? previous.then(() => {}, () => {}) : Promise.resolve())
+    .then(() => launch(id))
+    .catch((e: Error) => {
+      if (id === run) {
         set({ status: 'error', error: e.message, progress: 0 })
         proc?.kill()
-        throw e
-      })
-      .finally(() => (starting = null))
-  }
-  return starting
+      }
+      throw e
+    })
+    .finally(() => {
+      if (starting === job) starting = null
+    })
+  starting = job
+  return job
 }
 
 export function stopTor() {
+  run++
   if (pollTimer) clearInterval(pollTimer)
   pollTimer = null
   control?.close()

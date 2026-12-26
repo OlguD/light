@@ -1,6 +1,6 @@
 // Uygulama menüsü ve klavye kısayolları.
 
-import { Menu, MenuItemConstructorOptions, Session } from 'electron'
+import { app, Menu, MenuItemConstructorOptions, Session } from 'electron'
 import { installedExtensions, removeExtension, WEB_STORE } from './extensions'
 import type { Win } from './tabs'
 
@@ -31,8 +31,26 @@ export function buildMenu(a: MenuActions) {
     submenu: [{ label: 'Kaldır', click: () => removeExtension(a.normalSession, ext.id, ext.name) }],
   }))
 
+  const settings: MenuItemConstructorOptions = { label: 'Ayarlar…', accelerator: 'CmdOrCtrl+,', click: onWin((w) => w.command({ type: 'settings' })) }
+  const appMenu: MenuItemConstructorOptions = {
+    label: app.name,
+    submenu: [
+      { label: 'Light Hakkında', role: 'about' },
+      { type: 'separator' },
+      settings,
+      { type: 'separator' },
+      { label: 'Servisler', role: 'services' },
+      { type: 'separator' },
+      { label: "Light'ı Gizle", role: 'hide' },
+      { label: 'Diğerlerini Gizle', role: 'hideOthers' },
+      { label: 'Tümünü Göster', role: 'unhide' },
+      { type: 'separator' },
+      { label: "Light'tan Çık", role: 'quit' },
+    ],
+  }
+
   const template: MenuItemConstructorOptions[] = [
-    ...(isMac ? [{ role: 'appMenu' as const }] : []),
+    ...(isMac ? [appMenu] : []),
     {
       label: 'Dosya',
       submenu: [
@@ -46,7 +64,7 @@ export function buildMenu(a: MenuActions) {
         { label: 'Yazdır…', accelerator: 'CmdOrCtrl+P', click: () => a.tool('print') },
         { label: 'Sekmeyi Kapat', accelerator: 'CmdOrCtrl+W', click: onWin((w) => w.closeActive()) },
         { label: 'Pencereyi Kapat', accelerator: 'CmdOrCtrl+Shift+W', click: onWin((w) => w.window.close()) },
-        ...(isMac ? [] : [{ type: 'separator' as const }, { label: 'Çıkış', role: 'quit' as const }]),
+        ...(isMac ? [] : [{ type: 'separator' as const }, settings, { label: 'Çıkış', role: 'quit' as const }]),
       ],
     },
     { label: 'Düzen', role: 'editMenu' },
@@ -62,6 +80,8 @@ export function buildMenu(a: MenuActions) {
         { label: 'Önbelleksiz Yenile', accelerator: 'CmdOrCtrl+Shift+R', click: onWin((w) => w.activeContents?.reloadIgnoringCache()) },
         { type: 'separator' },
         { label: 'Yakınlaştır', accelerator: 'CmdOrCtrl+=', click: onWin((w) => w.zoom(0.5)) },
+        // Türkçe klavyede + ayrı tuştur; ikinci kısayol görünmeden çalışır
+        { label: 'Yakınlaştır (+)', accelerator: 'CmdOrCtrl+Plus', visible: false, acceleratorWorksWhenHidden: true, click: onWin((w) => w.zoom(0.5)) },
         { label: 'Uzaklaştır', accelerator: 'CmdOrCtrl+-', click: onWin((w) => w.zoom(-0.5)) },
         { label: 'Gerçek Boyut', accelerator: 'CmdOrCtrl+0', click: onWin((w) => w.zoom(0)) },
         { type: 'separator' },

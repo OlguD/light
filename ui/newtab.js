@@ -12,6 +12,32 @@ function tick() {
   const now = new Date()
   $('time').textContent = now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
   $('date').textContent = now.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })
+  sky(now.getHours() + now.getMinutes() / 60)
+}
+
+// Saate göre ışığın rengi ve yeri. Renkler saatler arasında yumuşakça karışır.
+const SKY = [[0, '#3f4fb5'], [5, '#5a4bb0'], [7, '#d0705a'], [9, '#d3a062'], [12, '#5f9ad0'], [16, '#74a0c4'], [18, '#dd8a45'], [20, '#b4516f'], [22, '#5a4bb0'], [24, '#3f4fb5']]
+function sky(h) {
+  const i = SKY.findIndex(([at]) => at > h)
+  const [a, from] = SKY[i - 1]
+  const [b, to] = SKY[i]
+  const day = h >= 5 && h < 22
+  const root = document.documentElement.style
+  root.setProperty('--sky', `color-mix(in oklab, ${to} ${Math.round(((h - a) / (b - a)) * 100)}%, ${from})`)
+  root.setProperty('--sun-x', day ? `${Math.round(8 + ((h - 5) / 17) * 84)}%` : '50%')
+}
+
+// Arama kutusu: tarayıcıya kutunun yerini bildirir, öneri listesi tam üstünde açılır.
+$('search').onclick = () => {
+  const r = $('search').getBoundingClientRect()
+  location.replace(`#ara=${[r.left, r.top, r.width].map(Math.round).join(',')}`)
+  history.replaceState(null, '', location.pathname + location.search)
+}
+
+function hue(host) {
+  let h = 0
+  for (const c of host) h = (h * 31 + c.charCodeAt(0)) % 360
+  return h
 }
 
 // 1536000 → "1,5 MB"
@@ -29,7 +55,12 @@ function bytes(n) {
 function siteName(url) {
   const u = new URL(url)
   if (u.hostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname)) return u.host
-  return u.hostname.replace(/^www\./, '').split('.')[0]
+  // "tr.wikipedia.org" → wikipedia, "hurriyet.com.tr" → hurriyet
+  const parts = u.hostname.split('.')
+  if (parts.length < 2) return u.hostname
+  parts.pop()
+  if (parts.length > 1 && /^(com|co|org|net|gov|edu|gen|ac|bel|k12)$/.test(parts.at(-1))) parts.pop()
+  return parts.at(-1)
 }
 
 function renderSites(sites) {
@@ -47,6 +78,7 @@ function renderSites(sites) {
       a.title = s.title ? `${s.title}\n${host}` : host
       const badge = document.createElement('div')
       badge.className = 'badge'
+      badge.style.setProperty('--hue', hue(host))
       if (s.icon) {
         const img = document.createElement('img')
         img.src = s.icon
@@ -74,14 +106,17 @@ function renderShield(s) {
 
   $('line1').innerHTML = total
     ? `Bu hafta <b>${nf.format(total)}</b> reklam ve izleyici engellendi`
-    : 'Kalkan açık, reklamlar ve izleyiciler engelleniyor'
+    : s.kalkan === false
+      ? 'Kalkan kapalı, reklamlar ve izleyiciler engellenmiyor'
+      : 'Kalkan açık, reklamlar ve izleyiciler engelleniyor'
 
   const parts = []
   if (s.bytesSaved) parts.push(`yaklaşık ${bytes(s.bytesSaved)} veri indirilmedi`)
   if (s.memoryFreed) parts.push(`uyuyan sekmeler ${bytes(s.memoryFreed)} bellek boşalttı`)
   const text = parts.join(', ')
-  $('line2').textContent = text ? text[0].toUpperCase() + text.slice(1) : 'Bu hafta henüz bir şey engellenmedi.'
+  $('line2').textContent = text ? text[0].toUpperCase() + text.slice(1) : ''
 
+  $('week').style.display = total ? '' : 'none'
   const max = Math.max(1, ...week.map((d) => d.count))
   $('week').replaceChildren(
     ...week.map((d) => {
@@ -99,7 +134,7 @@ function render() {
   const s = JSON.parse(raw)
   renderSites(s.sites ?? [])
   renderShield(s)
-  document.querySelector('main').classList.add('ready')
+  document.documentElement.classList.add('ready')
 }
 
 document.addEventListener('light-stats', render)

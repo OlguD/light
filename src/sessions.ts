@@ -1,12 +1,13 @@
 // Oturumlar: normal mod diske kaydeder, gizli mod her şeyi bellekte tutar.
 
-import { app, BrowserWindow, dialog, session, Session } from 'electron'
+import { app, BrowserWindow, dialog, session, Session, WebContents } from 'electron'
 import path from 'node:path'
 
 // Sorulmadan verilmeyecek izinler.
 const ASK: Record<string, string> = {
   media: 'kamera / mikrofon',
   geolocation: 'konum',
+  'geolocation-approximate': 'yaklaşık konum',
   notifications: 'bildirim',
   'display-capture': 'ekran paylaşımı',
   'clipboard-read': 'panoyu okuma',
@@ -14,9 +15,6 @@ const ASK: Record<string, string> = {
   'idle-detection': 'boşta algılama',
   'window-management': 'pencere yönetimi',
 }
-
-// Uygulama açık olduğu sürece verilen kararlar (site + izin).
-const decisions = new Map<string, boolean>()
 
 function setup(ses: Session) {
   // Şifre doldurma / kaydetme betiği (Tor oturumlarına eklenmez)
@@ -28,26 +26,48 @@ function setup(ses: Session) {
     ses.getUserAgent().replace(/\sElectron\/\S+/, '').replace(new RegExp(`\\s${name}/\\S+`), ''),
   )
 
+  // Uygulama açık olduğu sürece verilen kararlar (site + izin). Her oturumun kendi listesi var:
+  // gizli pencerede verilen izin normal pencereye geçmez.
+  const decisions = new Map<string, boolean>()
+  const asking = new Map<string, Promise<boolean>>()
+  const originFor = (url: string) => {
+    try {
+      return new URL(url).origin
+    } catch {
+      return url
+    }
+  }
+
   ses.setPermissionRequestHandler(async (_wc, permission, callback, details) => {
+    const origin = originFor(details.requestingUrl)
+    // Başka uygulama açma (mailto:, zoommtg: …) her seferinde sorulur
+    if (permission === 'openExternal') {
+      const target = (details as Electron.OpenExternalPermissionRequest).externalURL ?? ''
+      return callback(await ask(`${origin} başka bir uygulama açmak istiyor`, target.slice(0, 200)))
+    }
     const label = ASK[permission]
     if (!label) return callback(true)
 
-    const origin = new URL(details.requestingUrl).origin
     const key = `${origin}|${permission}`
     if (decisions.has(key)) return callback(decisions.get(key)!)
-
-    const win = BrowserWindow.getFocusedWindow()
-    const opts = {
-      type: 'question' as const,
-      buttons: ['Engelle', 'İzin ver'],
-      defaultId: 0,
-      cancelId: 0,
-      message: `${origin} şu izni istiyor: ${label}`,
-    }
-    const { response } = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
-    decisions.set(key, response === 1)
-    callback(response === 1)
+    // Aynı izin üst üste istenirse tek soru yeter
+    if (!asking.has(key)) asking.set(key, ask(`${origin} şu izni istiyor: ${label}`).finally(() => asking.delete(key)))
+    const ok = await asking.get(key)!
+    decisions.set(key, ok)
+    callback(ok)
   })
+  // Reddedilen izin, sormadan yapılan kontrollerde de kapalı görünsün
+  ses.setPermissionCheckHandler((_wc, permission, origin) => decisions.get(`${originFor(origin)}|${permission}`) ?? true)
+
+  // Ekran paylaşımı: macOS'in kendi pencere / ekran seçicisi açılır
+  if (process.platform === 'darwin') ses.setDisplayMediaRequestHandler((_req, callback) => callback({}), { useSystemPicker: true })
+}
+
+async function ask(message: string, detail?: string) {
+  const win = BrowserWindow.getFocusedWindow()
+  const opts = { type: 'question' as const, buttons: ['Engelle', 'İzin ver'], defaultId: 0, cancelId: 0, message, detail }
+  const { response } = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
+  return response === 1
 }
 
 let normal: Session | null = null
@@ -64,14 +84,15 @@ let incognitoCount = 0
 
 // Tor pencerelerinin oturumları: WebRTC hep kapalı, konum/kamera/bildirim hiç verilmez.
 export const torSessions = new WeakSet<Session>()
-const TOR_DENY = new Set(['media', 'geolocation', 'notifications', 'display-capture', 'clipboard-read', 'midiSysex', 'idle-detection', 'window-management'])
+const TOR_DENY = new Set(['openExternal', 'media', 'geolocation', 'geolocation-approximate', 'notifications', 'display-capture', 'clipboard-read', 'midiSysex', 'idle-detection', 'window-management'])
 // Herkeste aynı görünen sade bir kimlik: Windows'ta güncel Chrome, İngilizce
-const TOR_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
+const TOR_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split('.')[0]}.0.0.0 Safari/537.36`
 
 export function createTorSession(): Session {
   const ses = session.fromPartition(`tor-${++incognitoCount}`)
   torSessions.add(ses)
   ses.setUserAgent(TOR_UA, 'en-US,en')
+  ses.registerPreloadScript({ type: 'frame', id: 'light-tor', filePath: path.join(__dirname, 'tor-preload.js') })
   ses.setPermissionRequestHandler((_wc, permission, callback) => callback(!TOR_DENY.has(permission)))
   ses.setPermissionCheckHandler((_wc, permission) => !TOR_DENY.has(permission))
   // Tor hazır olana kadar hiçbir istek dışarı çıkmasın
@@ -84,6 +105,14 @@ export function createIncognitoSession(): Session {
   const ses = session.fromPartition(`incognito-${++incognitoCount}`) // "persist:" yok = diske yazılmaz
   setup(ses)
   return ses
+}
+
+// Saat dilimi de konumu ele verir; Tor sekmelerinde UTC görünür.
+export async function hideTimezone(wc: WebContents) {
+  try {
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+    await wc.debugger.sendCommand('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
+  } catch {}
 }
 
 export async function wipeSession(ses: Session) {

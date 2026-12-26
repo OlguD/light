@@ -45,7 +45,8 @@ Light is not as fingerprint-resistant as Tor Browser. For high-stakes anonymity,
 | ⌘F | Find in page |
 | ⌘D | Add / remove bookmark |
 | ⌘P | Print |
-| ⌘E | Tools panel |
+| ⌘E | Tools menu |
+| ⌘, | Settings |
 | ⌘N / ⌘⇧N / ⌥⇧⌘N | New window / private window / Tor window |
 | ⌥⌘V | VPN |
 | ⌥⌘P | Passwords |

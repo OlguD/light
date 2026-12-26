@@ -37,53 +37,104 @@
       }
       body {
         display: grid;
-        place-items: center;
+        justify-items: center;
+        grid-template-rows: 1fr auto;
+        /* Işık günün saatini izler: güneş soldan doğar, sağdan batar (newtab.js) */
         background:
-          radial-gradient(ellipse 60% 40% at 50% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 75%),
+          radial-gradient(ellipse 75% 62% at var(--sun-x, 50%) 104%, color-mix(in oklab, var(--sky, var(--accent)) 34%, transparent), color-mix(in oklab, var(--sky, var(--accent)) 12%, transparent) 48%, transparent 100%),
           #0b0c10;
       }
-
-      main {
-        width: min(640px, 88vw);
-        margin-top: -4vh;
-        opacity: 0;
-        transition: opacity 0.3s ease;
+      html.incognito body {
+        --sky: var(--accent);
+        --sun-x: 50%;
       }
-      main.ready,
+
+      main,
+      footer {
+        width: min(680px, 88vw);
+        opacity: 0;
+        transition: opacity 0.25s ease;
+      }
+      .ready main,
+      .ready footer,
       html.incognito main {
         opacity: 1;
       }
+      main {
+        align-self: center;
+        padding-top: 5vh;
+      }
 
-      /* Saat */
+      /* Saat ve tarih */
       header {
-        text-align: center;
-        margin-bottom: 48px;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 20px;
+        margin-bottom: 26px;
       }
       #time {
-        font-size: 64px;
-        font-weight: 400;
-        line-height: 1;
-        letter-spacing: -0.045em;
-        font-variant-numeric: tabular-nums;
+        margin-left: -4px;
+        font-size: 92px;
+        font-weight: 300;
+        line-height: 0.95;
+        letter-spacing: -0.04em;
       }
       #date {
-        margin-top: 10px;
-        font-size: 14px;
-        color: var(--text-3);
+        color: var(--text-2);
+        font-size: 16px;
+      }
+
+      /* Arama: tıklanınca tarayıcının önerili listesi tam burada açılır */
+      #search {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+        height: 54px;
+        padding: 0 14px 0 18px;
+        border: 0;
+        border-radius: 13px;
+        background: rgba(255, 255, 255, 0.075);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+        color: var(--text-2);
+        font: inherit;
+        font-size: 16px;
+        text-align: left;
+        cursor: text;
+        transition: background 0.15s;
+      }
+      #search:hover {
+        background: rgba(255, 255, 255, 0.11);
+      }
+      #search:focus-visible {
+        outline: 2px solid color-mix(in srgb, var(--accent) 70%, white);
+        outline-offset: 2px;
+      }
+      #search svg {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+      }
+      #search span {
+        flex: 1;
       }
 
       /* Sık girilen siteler */
       #sites {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 18px 12px;
+        grid-template-columns: repeat(8, 1fr);
+        margin: 26px -10px 0;
       }
       .site {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 10px;
-        padding: 10px 6px 8px;
+        display: grid;
+        justify-items: center;
+        gap: 9px;
+        min-width: 0;
+        padding: 10px 4px 9px;
         border-radius: 12px;
         color: var(--text-2);
         text-decoration: none;
@@ -92,24 +143,19 @@
       }
       .site:hover,
       .site:focus-visible {
-        background: var(--tile);
+        background: var(--tile-hover);
         color: var(--text);
       }
       .site:focus-visible {
         box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, white);
       }
       .badge {
-        width: 52px;
-        height: 52px;
+        width: 46px;
+        height: 46px;
         display: grid;
         place-items: center;
-        border-radius: 14px;
-        background: var(--tile);
-        box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-        transition: background 0.15s;
-      }
-      .site:hover .badge {
-        background: var(--tile-hover);
+        border-radius: 13px;
+        background: rgba(255, 255, 255, 0.09);
       }
       .badge img {
         width: 24px;
@@ -117,7 +163,8 @@
         border-radius: 5px;
       }
       .badge.letter {
-        color: var(--text);
+        background: oklch(0.45 0.095 var(--hue, 270));
+        color: #fff;
         font-size: 19px;
         font-weight: 500;
       }
@@ -130,58 +177,31 @@
       }
       .no-sites {
         grid-column: 1 / -1;
-        padding: 18px 0;
-        text-align: center;
+        padding: 6px 10px;
         font-size: 13.5px;
-        color: var(--text-3);
+        color: var(--text-2);
       }
 
-      /* Kalkan özeti */
-      #shield {
-        margin-top: 40px;
-        display: grid;
-        grid-template-columns: auto 1fr auto;
-        align-items: center;
-        gap: 16px;
-        padding: 16px 18px 16px 16px;
-        border-radius: 14px;
-        background: var(--tile);
-        box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      /* Kalkan özeti: sayfanın dibinde tek satır */
+      footer {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 24px;
+        padding-bottom: 26px;
+        color: var(--text-2);
+        font-size: 13px;
+        line-height: 1.5;
       }
-      .mark {
-        width: 40px;
-        height: 40px;
-        display: grid;
-        place-items: center;
-        border-radius: 11px;
-        background: #1d8a54;
-        color: #fff;
-      }
-      .mark svg {
-        width: 20px;
-        height: 20px;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.7;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-      .lines {
-        min-width: 0;
+      html.incognito footer {
+        display: none;
       }
       #line1 {
-        font-size: 14.5px;
-        line-height: 1.35;
+        color: var(--text);
       }
       #line1 b {
         font-weight: 600;
         font-variant-numeric: tabular-nums;
-      }
-      #line2 {
-        margin-top: 3px;
-        font-size: 12.5px;
-        line-height: 1.4;
-        color: var(--text-3);
       }
       #week {
         display: flex;
@@ -190,38 +210,31 @@
         height: 34px;
       }
       #week i {
-        width: 6px;
+        width: 8px;
         min-height: 3px;
         border-radius: 2px;
-        background: rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.24);
       }
       #week i:last-child {
-        background: #3ccf86;
+        background: var(--text);
       }
 
-      .hint {
-        margin-top: 28px;
-        text-align: center;
-        font-size: 12.5px;
-        color: var(--text-3);
-      }
       kbd {
         display: inline-grid;
         place-items: center;
-        min-width: 20px;
-        height: 20px;
+        min-width: 22px;
+        height: 22px;
         padding: 0 5px;
-        margin: 0 1px;
-        border-radius: 4px;
-        background: rgba(255, 255, 255, 0.07);
+        border-radius: 5px;
+        background: rgba(255, 255, 255, 0.08);
         color: var(--text-2);
-        font: 500 11.5px 'Space Grotesk', system-ui, sans-serif;
+        font: 500 12px 'Space Grotesk', system-ui, sans-serif;
       }
 
       /* Gizli pencere */
       .private {
         display: none;
-        text-align: center;
+        margin-bottom: 28px;
       }
       html.incognito .private {
         display: block;
@@ -286,47 +299,31 @@
         letter-spacing: -0.02em;
       }
       .private p {
-        max-width: 420px;
-        margin: 0 auto;
+        max-width: 56ch;
+        margin: 0;
         color: var(--text-2);
         font-size: 14.5px;
         line-height: 1.6;
       }
 
       @media (max-height: 620px) {
-        header { margin-bottom: 28px; }
-        #time { font-size: 48px; }
-        .hint { display: none; }
+        header { margin-bottom: 18px; }
+        #time { font-size: 60px; }
+        #sites { margin-top: 14px; }
       }
       @media (max-width: 520px) {
-        #sites { grid-template-columns: repeat(3, 1fr); }
+        #sites { grid-template-columns: repeat(4, 1fr); }
+        #time { font-size: 64px; }
         #week { display: none; }
       }
     </style>
   </head>
   <body>
     <main>
-      <div class="normal">
-        <header>
-          <div id="time">--:--</div>
-          <div id="date"></div>
-        </header>
-
-        <nav id="sites" aria-label="Sık girdiğin siteler"></nav>
-
-        <section id="shield" aria-label="Kalkan">
-          <div class="mark">
-            <svg viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4.1c0 3.1-2.1 5.5-5 6.5-2.9-1-5-3.4-5-6.5V3.6z" /><path d="m5.7 8 1.6 1.6 3-3.2" /></svg>
-          </div>
-          <div class="lines">
-            <div id="line1"></div>
-            <div id="line2"></div>
-          </div>
-          <div id="week" title="Son 7 gün"></div>
-        </section>
-
-        <div class="hint">Aramak ya da adres yazmak için <kbd id="mod">⌘</kbd><kbd>K</kbd></div>
-      </div>
+      <header class="normal">
+        <div id="time">--:--</div>
+        <div id="date"></div>
+      </header>
 
       <div class="private tor-only">
         <h1>Tor penceresi</h1>
@@ -339,7 +336,22 @@
         <h1>Gizli pencere</h1>
         <p>Geçmiş, çerezler ve önbellek bu pencere kapanınca silinir. Diğer pencerelerdeki oturumlarınla bağlantısı yoktur ve eklentiler burada çalışmaz.</p>
       </div>
+
+      <button id="search">
+        <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4" /><path d="m10.4 10.4 3.1 3.1" /></svg>
+        <span>Ara ya da adres yaz</span>
+        <div><kbd id="mod">⌘</kbd> <kbd>K</kbd></div>
+      </button>
+
+      <nav id="sites" class="normal" aria-label="Sık girdiğin siteler"></nav>
     </main>
+    <footer aria-label="Kalkan">
+      <div>
+        <div id="line1"></div>
+        <div id="line2"></div>
+      </div>
+      <div id="week" title="Son 7 gün"></div>
+    </footer>
     <script src="newtab.js"></script>
   </body>
 </html>

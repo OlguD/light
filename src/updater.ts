@@ -60,6 +60,7 @@ async function downloadDmg(url: string, name: string) {
   set({ status: 'downloading' })
   try {
     const res = await net.fetch(url)
+    if (!res.ok) throw new Error(String(res.status))
     const file = path.join(app.getPath('downloads'), name)
     fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()))
     set({ status: 'downloaded' })

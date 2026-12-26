@@ -1,7 +1,7 @@
 {
   "name": "light",
   "productName": "Light",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "A light, fast desktop browser: extensions, private windows and developer tools, with a built-in ad blocker, VPN, Tor and password manager.",
   "main": "dist/main.js",
   "private": true,
@@ -92,7 +92,8 @@
       "artifactName": "Light-mac-${arch}.${ext}",
       "extendInfo": {
         "NSCameraUsageDescription": "When a site asks for the camera",
-        "NSMicrophoneUsageDescription": "When a site asks for the microphone"
+        "NSMicrophoneUsageDescription": "When a site asks for the microphone",
+        "NSLocationUsageDescription": "When a site asks for your location"
       }
     },
     "dmg": {

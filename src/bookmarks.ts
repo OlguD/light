@@ -3,6 +3,7 @@
 import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { writeAtomic } from './store'
 
 export interface Bookmark {
   url: string
@@ -25,8 +26,7 @@ function all(): Bookmark[] {
 }
 
 function save() {
-  fs.mkdirSync(path.dirname(file()), { recursive: true })
-  fs.writeFileSync(file(), JSON.stringify(all(), null, 1))
+  writeAtomic(file(), JSON.stringify(all(), null, 1))
 }
 
 export const isBookmarked = (url: string) => all().some((b) => b.url === url)

@@ -4,17 +4,19 @@
 // Pencerenin geri kalanı (cam paneller, ışık, menüler) ui/index.html'dir.
 
 import {
-  app, BrowserWindow, clipboard, ClipboardItem, Menu, MenuItem, MenuItemConstructorOptions, Session, shell, WebContents, WebContentsView,
+  app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, MenuItem, MenuItemConstructorOptions, Session, shell, WebContents, WebContentsView,
 } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { kalkanState } from './adblock'
+import { errorPageCode } from './errorpage'
 import { recordIcon, recordTitle, recordVisit, topSites } from './history'
 import { recordFreed, summary } from './stats'
 import type { SavedTab, SavedWindow } from './restore'
 import { getSettings, Layout, matchEnv } from './settings'
-import { clearSiteData, decoratePage, faviconColor, fullPageScreenshot, hostColor, MOBILE_UA } from './tools'
+import { clearSiteData, decoratePage, faviconColor, fetchIcon, iconDataURL, fullPageScreenshot, hostColor, MOBILE_UA } from './tools'
+import { hideTimezone } from './sessions'
 import { torState } from './tor'
 import { vpnState } from './vpn'
 import { isBookmarked } from './bookmarks'
@@ -47,7 +49,9 @@ export function toURL(input: string): string {
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(about|data|view-source):/i.test(s)) return s
   if (!/\s/.test(s)) {
     if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#].*)?$/.test(s)) return 'http://' + s
-    if (/^[\w-]+(\.[\w-]+)+(:\d+)?([/?#].*)?$/.test(s)) return 'https://' + s
+    if (/^\[[0-9a-f:]+\](:\d+)?([/?#].*)?$/i.test(s)) return 'http://' + s // IPv6
+    // Son parçada harf olmalı: "3.14" bir adres değil, aramadır. Türkçe harfli adresler de geçerli.
+    if (/^([\p{L}\p{N}_-]+\.)+(?=[\p{N}-]*\p{L})[\p{L}\p{N}-]+\.?(:\d+)?([/?#].*)?$/u.test(s)) return 'https://' + s
   }
   return SEARCH + encodeURIComponent(s)
 }
@@ -59,14 +63,16 @@ class Tab {
   view: WebContentsView | null = null
   url = ''
   title = ''
-  favicon: string | null = null
+  favicon: string | null = null // arayüzde gösterilen
+  iconUrl = '' // sayfanın bildirdiği adres
   color: string | null = null
   pinned = false
   device: DeviceMode = 'off'
   lastActive = Date.now()
 
   get wc(): WebContents | null {
-    return this.view?.webContents ?? null
+    const wc = this.view?.webContents
+    return wc && !wc.isDestroyed() ? wc : null
   }
 }
 
@@ -78,6 +84,8 @@ export class Win {
   private split: [Tab, Tab] | null = null
   private closed: SavedTab[] = [] // ⌘⇧T için
   private overlay = false
+  private overlayRun = 0
+  private fullscreen: Tab | null = null // video vb. tam ekran yapan sekme
   private toastActions = new Map<string, () => void>()
   private sleepTimer: NodeJS.Timeout
   layout: Layout
@@ -111,6 +119,9 @@ export class Win {
       },
     })
     this.window.loadFile(path.join(__dirname, '..', 'ui', 'index.html'))
+    // Arayüzün üstüne bırakılan dosya ya da bağlantı arayüzün yerine geçmesin
+    this.window.webContents.on('will-navigate', (e) => e.preventDefault())
+    this.window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     this.window.once('ready-to-show', () => this.window.show())
     this.window.on('resize', () => {
       this.relayout()
@@ -120,8 +131,10 @@ export class Win {
     this.window.webContents.on('did-finish-load', () => this.sendState())
     this.window.on('closed', () => {
       clearInterval(this.sleepTimer)
-      for (const tab of this.tabs) tab.wc?.close()
+      const open = this.tabs
       this.tabs = []
+      this.active = null
+      for (const tab of open) tab.wc?.close()
     })
     this.sleepTimer = setInterval(() => this.sleepIdle(), 60_000)
   }
@@ -181,7 +194,10 @@ export class Win {
     this.window.contentView.addChildView(view)
     this.watch(tab, view.webContents)
     this.hooks?.created(view.webContents, this.window)
-    if (!existing) view.webContents.loadURL(tab.url)
+    if (existing) return
+    // Yüklenemezse did-fail-load hata sayfasını gösterir
+    if (this.tor) hideTimezone(view.webContents).then(() => tab.wc?.loadURL(tab.url).catch(() => {}))
+    else view.webContents.loadURL(tab.url).catch(() => {})
   }
 
   private sleep(tab: Tab) {
@@ -201,15 +217,17 @@ export class Win {
   }
 
   // Uzun süredir bakılmayan sekmeleri bellekten at. Ses çalan ve yüklenen sekmelere dokunma.
-  private sleepIdle() {
+  private async sleepIdle() {
     const minutes = getSettings().sleepMinutes
     if (!minutes) return
     const limit = Date.now() - minutes * 60_000
     let changed = false
-    for (const tab of this.tabs) {
+    for (const tab of [...this.tabs]) {
       const wc = tab.wc
       if (!wc || tab === this.active || this.split?.includes(tab)) continue
       if (tab.lastActive > limit || wc.isCurrentlyAudible() || wc.isLoading() || wc.isDevToolsOpened()) continue
+      if (await hasUnsavedInput(wc)) continue // yarım kalan yazı silinmesin
+      if (tab.wc !== wc || !this.tabs.includes(tab)) continue
       this.sleep(tab)
       changed = true
     }
@@ -267,12 +285,18 @@ export class Win {
       this.closed.push({ url, title: tab.wc?.getTitle() || tab.title, favicon: tab.favicon, pinned: tab.pinned })
       if (this.closed.length > 25) this.closed.shift()
     }
+    if (this.fullscreen === tab) this.fullscreen = null
     if (tab.view) {
+      const wc = tab.wc
       this.window.contentView.removeChildView(tab.view)
-      tab.wc!.close()
+      tab.view = null
+      wc?.close()
     }
 
-    if (this.tabs.length === 0) return this.window.close()
+    if (this.tabs.length === 0) {
+      this.active = null
+      return this.window.close()
+    }
     if (this.active === tab) {
       this.active = null
       const next = this.previous && this.tabs.includes(this.previous) ? this.previous : this.tabs[i] ?? this.tabs[i - 1]
@@ -339,7 +363,7 @@ export class Win {
     if (this.pendingUrl) {
       const url = this.pendingUrl
       this.pendingUrl = ''
-      this.activeContents?.loadURL(url)
+      this.activeContents?.loadURL(url).catch(() => {})
     }
   }
 
@@ -352,17 +376,17 @@ export class Win {
       this.toast('Tor ağına bağlanılıyor; sayfa hazır olunca açılacak')
       return
     }
-    wc.loadURL(url.startsWith(NEW_TAB) ? this.newTabURL : url)
+    wc.loadURL(url.startsWith(NEW_TAB) ? this.newTabURL : url).catch(() => {})
     wc.focus()
   }
 
   snapshot(): SavedWindow {
+    // Boş sekmeler kaydedilmez; etkin sekmenin sırası kalanlara göre hesaplanır
+    const kept = this.tabs.filter((t) => !isNewTab(t.wc?.getURL() || t.url))
     return {
       bounds: this.window.getNormalBounds(),
-      active: Math.max(0, this.active ? this.tabs.indexOf(this.active) : 0),
-      tabs: this.tabs
-        .map((t) => ({ url: t.wc?.getURL() || t.url, title: t.wc?.getTitle() || t.title, favicon: t.favicon, pinned: t.pinned }))
-        .filter((t) => !isNewTab(t.url)),
+      active: Math.max(0, this.active ? kept.indexOf(this.active) : 0),
+      tabs: kept.map((t) => ({ url: t.wc?.getURL() || t.url, title: t.wc?.getTitle() || t.title, favicon: t.favicon, pinned: t.pinned })),
     }
   }
 
@@ -426,8 +450,14 @@ export class Win {
     const visible = new Set<Tab>()
     const active = this.active
     let emulate: (() => void) | null = null
+    const full = this.fullscreen && this.fullscreen === active ? active : null
+    for (const tab of this.tabs) tab.view?.setBorderRadius(tab === full ? 0 : 12)
 
-    if (active && this.split?.includes(active) && this.split.every((t) => t.view)) {
+    if (full?.view) {
+      const [width, height] = this.window.getContentSize()
+      full.view.setBounds({ x: 0, y: 0, width, height })
+      visible.add(full)
+    } else if (active && this.split?.includes(active) && this.split.every((t) => t.view)) {
       const half = Math.floor((page.width - 8) / 2)
       this.split[0].view!.setBounds({ ...page, width: half })
       this.split[1].view!.setBounds({ ...page, x: page.x + half + 8, width: page.width - half - 8 })
@@ -460,23 +490,33 @@ export class Win {
   }
 
   // ---------- Üst katman (komut paneli, araçlar) ----------
-  // Paneller sayfanın üstünde görünsün diye: sayfanın anlık görüntüsü alınır,
-  // sayfa gizlenir, arayüz görüntüyü bulanık arka plan olarak çizer.
+  // Paneller sayfanın üstünde görünsün diye: sayfanın görüntüsü alınır, arayüz onu çizer,
+  // hazır olduğunu bildirince (showOverlay) gerçek sayfa gizlenir. Böylece arada boşluk görünmez.
+  // Bulanık arka plan için küçük bir görüntü yeter; tam boy PNG üretmek ana süreci 100 ms'den fazla durduruyordu.
 
-  async openOverlay(): Promise<Snapshot[]> {
+  async openOverlay(sharp: boolean): Promise<Snapshot[]> {
+    const run = ++this.overlayRun
     const shots: Snapshot[] = []
-    for (const tab of this.tabs) {
-      if (!tab.view?.getVisible()) continue
+    for (const tab of [...this.tabs]) {
+      if (!tab.wc || !tab.view?.getVisible()) continue
+      const rect = tab.view.getBounds()
       // Sayfa henüz çizilmediyse görüntü alınamaz; panel yine de açılsın
-      const image = await tab.wc!.capturePage().catch(() => null)
-      if (image && !image.isEmpty()) shots.push({ image: image.toDataURL(), rect: tab.view.getBounds() })
+      const image = await Promise.race([tab.wc.capturePage().catch(() => null), new Promise<null>((r) => setTimeout(r, 250, null))])
+      if (run !== this.overlayRun) return [] // görüntü alınırken panel kapatıldı
+      if (!image || image.isEmpty()) continue
+      const out = sharp ? image : image.resize({ width: Math.max(1, Math.round(rect.width / 4)), quality: 'good' })
+      shots.push({ image: 'data:image/jpeg;base64,' + out.toJPEG(sharp ? 88 : 80).toString('base64'), rect })
     }
-    this.overlay = true
-    this.relayout()
     return shots
   }
 
+  showOverlay() {
+    this.overlay = true
+    this.relayout()
+  }
+
   closeOverlay() {
+    this.overlayRun++
     this.overlay = false
     this.relayout()
     this.activeContents?.focus()
@@ -559,7 +599,7 @@ export class Win {
     const match = wc && matchEnv(wc.getURL())
     const target = match?.group.urls[index]
     if (!wc || !match || !target || index === match.current) return
-    wc.loadURL(target.url.replace(/\/+$/, '') + match.rest)
+    wc.loadURL(target.url.replace(/\/+$/, '') + match.rest).catch(() => {})
   }
 
   async clearSite() {
@@ -598,6 +638,7 @@ export class Win {
     if (action) {
       const id = String(Date.now())
       this.toastActions.set(id, action.run)
+      setTimeout(() => this.toastActions.delete(id), duration + 1000) // şifre gibi veriler bellekte kalmasın
       payload = { id, label: action.label }
     }
     this.window.webContents.send('toast', text, payload, duration)
@@ -609,7 +650,7 @@ export class Win {
   }
 
   private sendStats(wc: WebContents) {
-    const data = JSON.stringify({ ...summary(), sites: topSites(8) })
+    const data = JSON.stringify({ ...summary(), kalkan: getSettings().kalkan.enabled, sites: topSites(8) })
     wc.executeJavaScriptInIsolatedWorld(1003, [
       { code: `document.documentElement.dataset.stats = ${JSON.stringify(data)}; document.dispatchEvent(new Event('light-stats'))` },
     ]).catch(() => {})
@@ -646,6 +687,13 @@ export class Win {
     wc.on('did-start-loading', update)
     wc.on('did-stop-loading', update)
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+      // Yeni sekme sayfasındaki arama kutusu: "#ara=sol,üst,genişlik"
+      const box = isMainFrame && url.startsWith(NEW_TAB) && url.match(/#ara=(\d+),(\d+),(\d+)$/)
+      if (box) {
+        const page = tab.view!.getBounds()
+        this.command({ type: 'palette', text: '', newTab: false, at: { x: page.x + Number(box[1]), y: page.y + Number(box[2]), width: Number(box[3]) } })
+        return
+      }
       if (isMainFrame) tab.url = url
       update()
     })
@@ -662,6 +710,7 @@ export class Win {
       } catch {}
       if (origin !== prev) {
         tab.favicon = null
+        tab.iconUrl = ''
         tab.color = null
       }
       tab.url = url
@@ -670,21 +719,26 @@ export class Win {
     })
 
     const setFavicon = async (icon: string) => {
-      tab.favicon = icon
-      if (!this.incognito) recordIcon(wc.getURL(), icon)
-      update()
-      if (!tab.color) {
-        const color = await faviconColor(this.ses, icon)
-        if (color && tab.favicon === icon) {
-          tab.color = color
-          update()
-        }
+      if (tab.iconUrl === icon) return
+      tab.iconUrl = icon
+      // Arayüz normal oturumu kullanır. Gizli ve Tor pencerelerinde ikonun adresini ona vermek,
+      // girilen siteyi gerçek IP ile ele verirdi; ikon sekmenin kendi oturumundan indirilip gömülür.
+      if (!this.incognito) {
+        tab.favicon = icon
+        recordIcon(wc.getURL(), icon)
+        update()
+        if (tab.color) return
       }
+      const loaded = await fetchIcon(this.ses, icon)
+      if (!loaded || tab.iconUrl !== icon) return
+      if (this.incognito) tab.favicon = iconDataURL(loaded)
+      tab.color ??= faviconColor(loaded)
+      update()
     }
     wc.on('page-favicon-updated', (_e, icons) => icons[0] && setFavicon(icons[0]))
     // Chromium aynı ikonu ikinci kez bildirmiyor; sayfa yüklenince hâlâ ikon yoksa sayfadan oku.
     wc.on('did-finish-load', async () => {
-      if (tab.favicon || !/^https?:/.test(wc.getURL())) return
+      if (tab.iconUrl || !/^https?:/.test(wc.getURL())) return
       const icon = await wc
         .executeJavaScriptInIsolatedWorld(1002, [{ code: `document.querySelector('link[rel~="icon"]')?.href || ''` }])
         .catch(() => '')
@@ -720,6 +774,55 @@ export class Win {
         this.hooks?.selected(wc)
         this.sendState()
       }
+    })
+
+    // Sayfa kendini kapatırsa (window.close, giriş pencereleri) sekmesi de kapanır.
+    wc.once('destroyed', () => {
+      if (this.window.isDestroyed() || !tab.view || !this.tabs.includes(tab)) return
+      this.closeTab(tab.id)
+    })
+
+    // Video ya da sayfa tam ekran olunca pencerenin tamamını kaplar.
+    wc.on('enter-html-full-screen', () => {
+      this.fullscreen = tab
+      this.relayout()
+    })
+    wc.on('leave-html-full-screen', () => {
+      if (this.fullscreen === tab) this.fullscreen = null
+      this.relayout()
+    })
+
+    let failed: { url: string; error: string } | null = null
+    wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+      if (!isMainFrame || code === -3) return // -3: kullanıcı ya da sayfa durdurdu
+      failed = { url, error: desc || String(code) }
+    })
+    // Hata belgesi bu olaydan sonra hazır olur; o an çiz.
+    wc.on('dom-ready', () => {
+      if (!failed) return
+      const code = errorPageCode(failed.url, failed.error)
+      failed = null
+      wc.executeJavaScriptInIsolatedWorld(1004, [{ code }]).then(update, (err) => console.error('Hata sayfası çizilemedi:', err))
+    })
+
+    // Sayfa çökerse boş ekranda bırakma
+    wc.on('render-process-gone', (_e, details) => {
+      if (details.reason === 'clean-exit' || !this.tabs.includes(tab)) return
+      this.toast('Sayfa çöktü', { label: 'Yeniden yükle', run: () => tab.wc?.reload() }, 15_000)
+      update()
+    })
+
+    // "Değişiklikler kaydedilmedi" uyarısı: Electron kendisi sormaz, gezinmeyi sessizce durdurur.
+    wc.on('will-prevent-unload', (e) => {
+      const choice = dialog.showMessageBoxSync(this.window, {
+        type: 'question',
+        message: 'Bu sayfadan ayrılsın mı?',
+        detail: 'Yaptığın değişiklikler kaydedilmemiş olabilir.',
+        buttons: ['Sayfada kal', 'Ayrıl'],
+        defaultId: 1,
+        cancelId: 0,
+      })
+      if (choice === 1) e.preventDefault()
     })
 
     // F12 her platformda geliştirici araçlarını açar.
@@ -851,6 +954,7 @@ export class Win {
       deviceRect: this.deviceRect(page, device),
       pageRect: page,
       split: !!(tab && this.split?.includes(tab)),
+      splitRight: !!tab && this.split?.[1] === tab,
       kalkan: kalkanState(isNewTab(url) ? '' : url, wc?.id ?? -1),
       bookmarked: !!url && isBookmarked(url),
       defaultBrowser: defaultBrowserCached(),
@@ -873,6 +977,15 @@ function defaultBrowserCached() {
   return defaultCache.value
 }
 export const resetDefaultBrowserCache = () => (defaultCache.at = 0)
+
+// Sayfada kullanıcının yazıp göndermediği bir şey var mı?
+function hasUnsavedInput(wc: WebContents): Promise<boolean> {
+  const code = `[...document.querySelectorAll('input, textarea')].some((el) =>
+    !['hidden', 'submit', 'button', 'checkbox', 'radio'].includes(el.type) && el.value.trim() && el.value !== el.defaultValue
+  ) || [...document.querySelectorAll('[contenteditable=""], [contenteditable=true]')].some((el) => el.textContent.trim())`
+  const answer = wc.executeJavaScriptInIsolatedWorld(1002, [{ code }]).catch(() => false)
+  return Promise.race([answer, new Promise<boolean>((r) => setTimeout(r, 1000, false))])
+}
 
 // Çok koyu ya da çok açık tema renkleri ışık için işe yaramaz.
 function usableColor(color: string) {

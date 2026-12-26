@@ -29,9 +29,12 @@ export function parseProxy(text: string): { rules: string; user?: string; pass?:
   try {
     const u = new URL(t)
     const scheme = u.protocol.replace(':', '').toLowerCase()
-    if (!['socks5', 'socks', 'http', 'https'].includes(scheme) || !u.hostname || !u.port) return null
+    if (!['socks5', 'socks', 'http', 'https'].includes(scheme) || !u.hostname) return null
+    // URL, http için 80'i ve https için 443'ü boş gösterir; yazılan metinden oku
+    const port = u.port || t.match(/:(\d+)\/?$/)?.[1]
+    if (!port) return null
     return {
-      rules: `${scheme === 'socks' ? 'socks5' : scheme}://${u.hostname}:${u.port}`,
+      rules: `${scheme === 'socks' ? 'socks5' : scheme}://${u.hostname}:${port}`,
       user: u.username ? decodeURIComponent(u.username) : undefined,
       pass: u.password ? decodeURIComponent(u.password) : undefined,
     }
@@ -60,7 +63,7 @@ async function applyTo(ses: Session) {
     // Adres geçersizse var olmayan bir proxy'ye yönlendir: hiçbir şey tünelsiz çıkmasın.
     await ses.setProxy({ mode: 'fixed_servers', proxyRules: rules ?? 'socks5://127.0.0.1:9' })
   } else {
-    await ses.setProxy({ mode: 'direct' })
+    await ses.setProxy({ mode: 'system' }) // VPN kapalıyken Mac'in kendi proxy ayarı geçerli
   }
   await ses.closeAllConnections()
 }
@@ -77,6 +80,10 @@ export async function checkVpn() {
   if (!v.enabled) return set({ ...EMPTY, status: 'off' })
   if (v.provider === 'custom' && !parseProxy(v.custom)) {
     return set({ ...EMPTY, status: 'error', error: 'Proxy adresi geçersiz. Örnek: socks5://sunucu.com:1080' })
+  }
+  const own = v.provider === 'custom' ? parseProxy(v.custom) : null
+  if (own?.user && own.rules.startsWith('socks5')) {
+    return set({ ...EMPTY, status: 'error', error: 'SOCKS5 proxy kullanıcı adı ve şifreyle çalışmıyor; sağlayıcının HTTP proxy adresini kullan.' })
   }
   if (info.status !== 'on') set({ status: 'connecting', error: '' })
 

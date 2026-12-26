@@ -72,8 +72,8 @@ function readHistory(dir: string, limit = 5000) {
   const src = path.join(dir, 'History')
   if (!fs.existsSync(src)) return []
   const copy = path.join(app.getPath('temp'), `light-history-${Date.now()}.sqlite`)
-  fs.copyFileSync(src, copy)
   try {
+    fs.copyFileSync(src, copy)
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { DatabaseSync } = require('node:sqlite')
     const db = new DatabaseSync(copy, { readOnly: true })

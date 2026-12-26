@@ -1,6 +1,6 @@
 // Giriş noktası: oturumları, eklentileri, Kalkan'ı, menüyü ve pencereleri bağlar.
 
-import { app, dialog, ipcMain, IpcMainEvent, IpcMainInvokeEvent, shell } from 'electron'
+import { app, dialog, ipcMain, IpcMainEvent, IpcMainInvokeEvent, screen, Session, shell } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { removeBookmark, searchBookmarks, toggleBookmark } from './bookmarks'
 import { findBrowsers, importFrom } from './importer'
@@ -20,11 +20,12 @@ import {
 } from './passwords'
 import { enableKalkan, onBlockedChange, setKalkanEnabled, startKalkan, toggleKalkanForSite } from './adblock'
 import { setupExtensions } from './extensions'
-import { suggest } from './history'
+import { flushHistory, suggest } from './history'
 import { buildMenu } from './menu'
 import { loadSession, saveSession, SavedWindow } from './restore'
 import { createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
 import { getSettings, Layout, saveSettings } from './settings'
+import { flushStats } from './stats'
 import { resetDefaultBrowserCache, TabHooks, Win } from './tabs'
 import { checkForUpdates, onUpdateChange, startUpdates } from './updater'
 import { newIdentity, onTorChange, setExitCountry, startTor, stopTor } from './tor'
@@ -33,6 +34,7 @@ import { checkVpn, forgetVpnSession, onVpnChange, registerVpnSession, setVpn, st
 const windows: Win[] = []
 let hooks: TabHooks | null = null
 let restoring = true // açılışta oturum geri gelene kadar kaydetme
+let quitting = false
 
 function focused(): Win | undefined {
   return windows.find((w) => w.window.isFocused()) ?? windows[windows.length - 1]
@@ -56,19 +58,45 @@ async function connectTor(win: Win) {
   } catch {}
 }
 
+// İnen dosya için haber ver (kayıt yerini sistemin penceresi sorar).
+const watched = new WeakSet<Session>()
+function watchDownloads(ses: Session) {
+  if (watched.has(ses)) return
+  watched.add(ses)
+  ses.on('will-download', (_e, item, wc) => {
+    const win = windows.find((w) => wc && w.owns(wc.id))
+    item.once('done', (_e2, result) => {
+      const target = win && !win.window.isDestroyed() ? win : focused()
+      if (result === 'completed') {
+        const file = item.getSavePath()
+        target?.toast(`${item.getFilename()} indirildi`, { label: 'Göster', run: () => shell.showItemInFolder(file) }, 8000)
+      } else if (result === 'interrupted') target?.toast(`${item.getFilename()} indirilemedi`)
+    })
+  })
+}
+
+// Kayıtlı pencere artık bağlı olmayan bir ekrandaysa görünür bir yerde açılsın.
+function visibleBounds(b?: Electron.Rectangle) {
+  if (!b) return undefined
+  const a = screen.getDisplayMatching(b).workArea
+  const seen = Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) > 80 && b.y >= a.y - 10 && b.y < a.y + a.height - 40
+  return seen ? b : ({ width: b.width, height: b.height } as Electron.Rectangle)
+}
+
 function createWindow(opts: { incognito?: boolean; tor?: boolean; url?: string; saved?: SavedWindow } = {}): Win {
   const tor = opts.tor ?? false
   const incognito = tor || (opts.incognito ?? false)
   const ses = tor ? createTorSession() : incognito ? createIncognitoSession() : normalSession()
+  watchDownloads(ses)
   if (incognito) enableKalkan(ses)
   if (incognito && !tor) registerVpnSession(ses)
-  const win = new Win(ses, incognito, incognito ? null : hooks, incognito ? undefined : persist, opts.saved?.bounds, tor)
+  const win = new Win(ses, incognito, incognito ? null : hooks, incognito ? undefined : persist, visibleBounds(opts.saved?.bounds), tor)
   if (tor) connectTor(win)
   windows.push(win)
 
   win.window.on('close', () => {
     // Son normal pencere kapanıyorsa oturumu olduğu gibi bırak (bir dahaki açılışta geri gelsin).
-    if (!incognito && normalWindows().length === 1) {
+    if (!quitting && !incognito && normalWindows().length === 1) {
       saveSession(() => [win.snapshot()], true)
       restoring = true
     }
@@ -80,7 +108,7 @@ function createWindow(opts: { incognito?: boolean; tor?: boolean; url?: string; 
       wipeSession(ses)
     }
     if (tor && torWindows().length === 0) stopTor() // son Tor penceresi kapandı
-    else if (normalWindows().length) restoring = false
+    else if (!quitting && normalWindows().length) restoring = false
   })
 
   if (opts.saved) win.restore(opts.saved)
@@ -89,6 +117,15 @@ function createWindow(opts: { incognito?: boolean; tor?: boolean; url?: string; 
     if (!incognito) restoring = false
   }
   return win
+}
+
+// Son oturumu geri getirir; kayıt yoksa boş pencere açar.
+function openSaved(): Win {
+  const saved = loadSession()
+  restoring = true
+  const opened = saved.map((s) => createWindow({ saved: s }))
+  restoring = false
+  return opened[0] ?? createWindow()
 }
 
 function setLayout(layout?: Layout) {
@@ -107,7 +144,7 @@ function runTool(w: Win, name: ToolName, arg?: string | number) {
     case 'shot-full': return w.screenshot(true)
     case 'devtools': return w.toggleDevTools()
     case 'incognito': return createWindow({ incognito: true })
-    case 'layout': return setLayout()
+    case 'layout': return setLayout(arg === 'top' || arg === 'side' ? arg : undefined)
     case 'reopen': return w.reopenClosed()
     case 'dev-mode':
       saveSettings({ devMode: arg === 'on' })
@@ -130,6 +167,8 @@ function runTool(w: Win, name: ToolName, arg?: string | number) {
       // Yeni kimlik: yeni devre + bu penceredeki tüm çerezler ve depolama silinir
       return newIdentity().then(async () => {
         await w.ses.clearStorageData()
+        await w.ses.clearCache()
+        await w.ses.clearAuthCache()
         await w.ses.closeAllConnections()
         w.activeContents?.reload()
         w.toast('Yeni kimlik: yeni devre kuruldu, çerezler silindi')
@@ -187,7 +226,8 @@ ipcMain.on('nav', fromUI((w, action: string) => {
 }))
 ipcMain.on('find', fromUI((w, text: string, forward: boolean, next: boolean) => w.find(text, forward, next)))
 ipcMain.on('find:stop', fromUI((w) => w.stopFind()))
-ipcMain.handle('overlay:open', (e) => winOf(e)?.openOverlay() ?? [])
+ipcMain.handle('overlay:open', (e, sharp: boolean) => winOf(e)?.openOverlay(!!sharp) ?? [])
+ipcMain.on('overlay:show', fromUI((w) => w.showOverlay()))
 ipcMain.on('overlay:close', fromUI((w) => w.closeOverlay()))
 ipcMain.on('tool', fromUI((w, name: ToolName, arg?: string | number) => runTool(w, name, arg)))
 ipcMain.on('toast:action', fromUI((w, id: string) => w.runToastAction(id)))
@@ -196,7 +236,8 @@ ipcMain.handle('env:get', () => getSettings().environments)
 
 // ---------- Yer imleri ----------
 ipcMain.handle('bookmarks:search', (e, text: string) => (winOf(e)?.tor ? [] : searchBookmarks(text)))
-ipcMain.on('bookmarks:remove', (_e, url: string) => {
+ipcMain.on('bookmarks:remove', (e, url: string) => {
+  if (!winOf(e)) return
   removeBookmark(url)
   windows.forEach((w) => w.sendState())
 })
@@ -270,11 +311,13 @@ ipcMain.handle('pw:action', async (e, action: string, id?: string) => {
 
 // ---------- Başka tarayıcıdan aktarma ----------
 ipcMain.handle('import:sources', () => findBrowsers().map((b) => b.name))
-ipcMain.handle('import:run', (_e, name: string) => {
+ipcMain.handle('import:run', (e, name: string) => {
+  if (!winOf(e)) return null
   const profile = findBrowsers().find((b) => b.name === name)
   return profile ? importFrom(profile) : null
 })
-ipcMain.on('env:save', (_e, groups: EnvGroupData[]) => {
+ipcMain.on('env:save', (e, groups: EnvGroupData[]) => {
+  if (!winOf(e)) return
   saveSettings({ environments: groups })
   windows.forEach((w) => w.sendState())
 })
@@ -294,13 +337,15 @@ onBlockedChange((wcId) => {
 // ---------- Varsayılan tarayıcı: dışarıdan gelen bağlantılar ----------
 
 // Tek Light çalışsın; ikinci açılışın adresi var olan pencerede açılır.
-if (!app.requestSingleInstanceLock()) app.quit()
+if (!app.requestSingleInstanceLock()) app.exit(0)
 
 const pendingLinks: string[] = []
 function openExternalLink(url: string) {
   if (!/^(https?|file):/i.test(url)) return
   if (!app.isReady() || !hooks) return void pendingLinks.push(url)
-  const w = focused() ?? createWindow()
+  // Dış bağlantı gizli ya da Tor penceresine karışmasın
+  const current = focused()
+  const w = current && !current.incognito ? current : normalWindows().at(-1) ?? openSaved()
   w.createTab(url)
   w.window.show()
   w.window.focus()
@@ -395,14 +440,11 @@ app.whenReady().then(async () => {
 
   // Önceki oturumu geri getir; komut satırından adres geldiyse onu da aç.
   const url = linkIn(process.argv)
-  const saved = loadSession()
-  if (saved.length) {
-    saved.forEach((s) => createWindow({ saved: s }))
-    if (url) windows[0].createTab(url)
-  } else {
-    createWindow({ url })
+  if (url && !loadSession().length) createWindow({ url })
+  else {
+    const first = openSaved()
+    if (url) first.createTab(url)
   }
-  restoring = false
   pendingLinks.splice(0).forEach(openExternalLink)
 
   onUpdateChange(() => windows.forEach((w) => w.sendState()))
@@ -413,7 +455,16 @@ app.whenReady().then(async () => {
 })
 
 app.on('activate', () => {
-  if (app.isReady() && windows.length === 0) createWindow()
+  if (hooks && windows.length === 0) openSaved()
+})
+
+// Çıkarken bütün pencereler hâlâ açıkken oturumu ve bekleyen kayıtları yaz.
+app.on('before-quit', () => {
+  if (!quitting && !restoring && normalWindows().length) saveSession(() => normalWindows().map((w) => w.snapshot()), true)
+  quitting = true
+  restoring = true
+  flushHistory()
+  flushStats()
 })
 
 app.on('window-all-closed', () => {

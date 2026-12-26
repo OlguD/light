@@ -14,24 +14,35 @@ export function hostColor(host: string): string {
   return `hsl(${h}, 70%, 55%)`
 }
 
-// İkonun en canlı ortalama rengini bulur.
-export async function faviconColor(ses: Session, url: string): Promise<string | null> {
-  try {
-    let buffer: Buffer
-    let type = ''
-    const data = url.match(/^data:([^;,]*)(;base64)?,(.*)$/s)
-    if (data) {
-      type = data[1]
-      buffer = data[2] ? Buffer.from(data[3], 'base64') : Buffer.from(decodeURIComponent(data[3]))
-    } else {
-      const res = await ses.fetch(url)
-      if (!res.ok) return null
-      type = res.headers.get('content-type') ?? ''
-      buffer = Buffer.from(await res.arrayBuffer())
-    }
+export interface Icon {
+  buffer: Buffer
+  type: string
+}
 
+// İkonu sekmenin kendi oturumundan (gizli, VPN ya da Tor) indirir.
+export async function fetchIcon(ses: Session, url: string): Promise<Icon | null> {
+  try {
+    const data = url.match(/^data:([^;,]*)[^,]*?(;base64)?,(.*)$/s)
+    if (data) return { type: data[1], buffer: data[2] ? Buffer.from(data[3], 'base64') : Buffer.from(decodeURIComponent(data[3])) }
+    const res = await ses.fetch(url)
+    if (!res.ok) return null
+    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim()
+    return { type: type || (/\.svg(\?|$)/.test(url) ? 'image/svg+xml' : 'image/x-icon'), buffer: Buffer.from(await res.arrayBuffer()) }
+  } catch {
+    return null
+  }
+}
+
+export function iconDataURL(icon: Icon): string | null {
+  if (!icon.type.startsWith('image/') || icon.buffer.length > 300_000) return null
+  return `data:${icon.type};base64,${icon.buffer.toString('base64')}`
+}
+
+// İkonun en canlı ortalama rengini bulur.
+export function faviconColor({ buffer, type }: Icon): string | null {
+  try {
     // SVG ikonlar resim olarak okunamıyor; içindeki ilk canlı rengi al.
-    if (/svg/.test(type) || /\.svg(\?|$)/.test(url)) {
+    if (/svg/.test(type)) {
       const hexes = buffer.toString('utf8').match(/#[0-9a-f]{6}\b/gi) ?? []
       return hexes.find((h) => {
         const n = parseInt(h.slice(1), 16)

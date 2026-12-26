@@ -3,6 +3,7 @@
 import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { writeAtomic } from './store'
 
 interface Entry {
   url: string
@@ -28,15 +29,23 @@ function all(): Map<string, Entry> {
 
 function save() {
   if (saveTimer) return
-  saveTimer = setTimeout(() => {
-    saveTimer = null
-    let list = [...all().values()].sort((a, b) => b.last - a.last)
-    if (list.length > MAX) {
-      list = list.slice(0, MAX)
-      entries = new Map(list.map((e) => [e.url, e]))
-    }
-    fs.writeFile(file(), JSON.stringify(list), () => {})
-  }, 2000)
+  saveTimer = setTimeout(write, 2000)
+}
+
+function write() {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = null
+  let list = [...all().values()].sort((a, b) => b.last - a.last)
+  if (list.length > MAX) {
+    list = list.slice(0, MAX)
+    entries = new Map(list.map((e) => [e.url, e]))
+  }
+  writeAtomic(file(), JSON.stringify(list))
+}
+
+// Çıkarken bekleyen kayıt varsa hemen yaz.
+export function flushHistory() {
+  if (saveTimer) write()
 }
 
 const skip = (url: string) => !/^https?:/.test(url)

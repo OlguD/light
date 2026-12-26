@@ -20,6 +20,7 @@ const vpnPanel = $('#vpn')
 const torPanel = $('#torp')
 const pwPanel = $('#pw')
 const impPanel = $('#imp')
+const settingsPanel = $('#settings')
 
 body.classList.toggle('mac', api.platform === 'darwin')
 body.classList.toggle('incognito', api.incognito)
@@ -52,13 +53,11 @@ function place(el: HTMLElement, r: Rect) {
 
 // ---------- Çizim ----------
 
-function render(s: UIState) {
-  state = s
-  body.classList.toggle('layout-top', s.layout === 'top')
-  body.classList.toggle('layout-side', s.layout === 'side')
-  document.documentElement.style.setProperty('--site', s.color)
-  body.classList.toggle('dev', s.devMode)
+let tabsKey = ''
+let envDrawn = ''
+let pressedClose = -1
 
+function renderTabs(s: UIState) {
   // Sekmeler: sabitlenmişler başta, sadece ikon olarak.
   const pins = document.createElement('div')
   pins.className = 'pins'
@@ -74,15 +73,38 @@ function render(s: UIState) {
       e.preventDefault()
       api.tabMenu(tab.id)
     }
-    el.querySelector<HTMLButtonElement>('.close')!.onclick = (e) => {
-      e.stopPropagation()
-      api.closeTab(tab.id)
+    const close = el.querySelector<HTMLButtonElement>('.close')!
+    close.dataset.id = String(tab.id)
+    close.onmousedown = (e) => {
+      e.stopPropagation() // kapatırken sekmeye geçme
+      if (e.button === 0) pressedClose = tab.id
     }
     if (tab.pinned) pins.append(el)
     return tab.pinned ? null : el
   })
   tabsEl.replaceChildren(pins, ...others.filter((el): el is HTMLDivElement => !!el), newTabButton())
   $('#tab-count').textContent = String(s.tabs.length)
+}
+
+// Kapatma düğmesi: basılı tutarken sekmeler yeniden çizilse bile çalışsın diye bırakışta bakılır.
+document.addEventListener('mouseup', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('.tab .close')
+  if (b && Number(b.dataset.id) === pressedClose) api.closeTab(pressedClose)
+  pressedClose = -1
+})
+
+function render(s: UIState) {
+  state = s
+  body.classList.toggle('layout-top', s.layout === 'top')
+  body.classList.toggle('layout-side', s.layout === 'side')
+  document.documentElement.style.setProperty('--site', s.color)
+  body.classList.toggle('dev', s.devMode)
+
+  // Sekmeler: sadece bir şey değiştiyse yeniden çizilir; yoksa basılmakta olan düğme
+  // yarı yolda silinir ve tıklama kaybolur.
+  const key = JSON.stringify(s.tabs)
+  if (key !== tabsKey) renderTabs(s)
+  tabsKey = key
 
   // Gezinme
   const tab = activeTab()
@@ -106,7 +128,8 @@ function render(s: UIState) {
 
   // Ortam seçici
   const envEl = $('#env')
-  envEl.innerHTML = s.env ? envSegment(s.env, s.layout === 'side') : ''
+  const envHtml = s.env ? envSegment(s.env, s.layout === 'side') : ''
+  if (envHtml !== envDrawn) envEl.innerHTML = envDrawn = envHtml
 
   // Sayfa alanı, cihaz önizleme, bölünmüş ekran
   place(stage, s.pageRect)
@@ -116,9 +139,8 @@ function render(s: UIState) {
 
   if (s.split) {
     const half = Math.floor((s.pageRect.width - 8) / 2)
-    const index = s.tabs.filter((t) => t.split).findIndex((t) => t.active)
     const r = { ...s.pageRect, width: half }
-    if (index === 1) {
+    if (s.splitRight) {
       r.x += half + 8
       r.width = s.pageRect.width - half - 8
     }
@@ -142,14 +164,11 @@ function render(s: UIState) {
       : `Kalkan: bu sayfada ${k.blocked} reklam ve izleyici engellendi`
 
   if (!tools.hidden) renderTools()
+  if (!settingsPanel.hidden) renderSettings()
+  // Ayarlar açıkken düzen ya da pencere boyutu değişirse arka plan sayfa alanına uysun
+  const shot = $('#snapshots').children
+  if (shot.length === 1 && !s.deviceRect) place(shot[0] as HTMLElement, s.pageRect)
   if (!kalkanPanel.hidden) renderKalkan()
-
-  // Araçlar: varsayılan tarayıcı ve sürüm
-  $('#default-label').textContent = s.defaultBrowser ? 'Varsayılan tarayıcı: Light' : 'Varsayılan tarayıcı yap'
-  $<HTMLButtonElement>('#default-row').disabled = s.defaultBrowser
-  const u = s.update
-  $('#version-label').textContent =
-    u.status === 'checking' ? 'denetleniyor' : u.status === 'downloading' ? `${u.latest} iniyor` : u.status === 'downloaded' ? `${u.latest} hazır` : `v${u.version}`
 
   // Yer imi yıldızı
   const star = $('#star')
@@ -182,30 +201,55 @@ function envSegment(env: EnvInfo, showName: boolean) {
 
 // ---------- Üst katman ----------
 
-async function openOverlay() {
-  if (body.classList.contains('overlay')) return
-  body.classList.add('overlay')
-  const shots = await api.openOverlay()
-  $('#snapshots').replaceChildren(
-    ...shots.map((s) => {
-      const img = document.createElement('img')
+let overlayRun = 0
+let overlayReady: Promise<void> = Promise.resolve()
+
+// false dönerse: beklerken panel kapatıldı ya da başka bir panel istendi, açma.
+// sharp: arka plan bulanık değil net kalsın (adres çubuğu listesi).
+async function openOverlay(sharp = false): Promise<boolean> {
+  const run = ++overlayRun
+  if (!body.classList.contains('overlay')) {
+    body.classList.add('overlay')
+    overlayReady = api.openOverlay(sharp).then((shots) => drawSnapshots(shots, sharp))
+  }
+  await overlayReady
+  if (run !== overlayRun) return false
+  // Çağıran paneli bu karede açar; gerçek sayfa bir sonraki karede gizlenir.
+  requestAnimationFrame(() => run === overlayRun && api.showOverlay())
+  return true
+}
+
+async function drawSnapshots(shots: Snapshot[], sharp: boolean) {
+  const drawn = await Promise.all(
+    shots.map(async (s) => {
+      const img = new Image()
       img.src = s.image
+      await img.decode().catch(() => {})
       place(img, s.rect)
-      return img
+      if (sharp || !img.naturalWidth) return img
+      // Bulanıklık küçük bir tuvale bir kez çizilir; ekran kartı her karede yeniden hesaplamaz.
+      const c = document.createElement('canvas')
+      c.width = img.naturalWidth
+      c.height = img.naturalHeight
+      const ctx = c.getContext('2d')!
+      ctx.filter = 'blur(4px) saturate(1.2)'
+      ctx.drawImage(img, -10, -10, c.width + 20, c.height + 20)
+      place(c, s.rect)
+      return c
     }),
   )
+  if (body.classList.contains('overlay')) $('#snapshots').replaceChildren(...drawn)
 }
 
 function closeOverlay() {
   if (!body.classList.contains('overlay')) return
-  hidePalette()
-  tools.hidden = true
-  kalkanPanel.hidden = true
-  vpnPanel.hidden = true
-  torPanel.hidden = true
+  overlayRun++
+  hidePanels()
   body.classList.remove('overlay', 'omni-open')
-  $('#snapshots').replaceChildren()
   api.closeOverlay()
+  // Görüntü, gerçek sayfa geri gelene kadar kalır; yoksa arada boşluk yanıp söner
+  const run = overlayRun
+  setTimeout(() => run === overlayRun && $('#snapshots').replaceChildren(), 120)
 }
 
 $('#scrim').onclick = closeOverlay
@@ -220,6 +264,11 @@ function hidePalette() {
   body.classList.remove('omni-open')
 }
 
+function hidePanels() {
+  hidePalette()
+  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel]) p.hidden = true
+}
+
 interface Item {
   html: string
   run: () => void
@@ -230,18 +279,17 @@ let items: Item[] = []
 let sel = 0
 
 // anchored: adres çubuğuna tıklanınca panel ortada değil, çubuğun yerinde açılır
-async function openPalette(text: string, newTab: boolean, anchored = false) {
-  kalkanPanel.hidden = true
-  vpnPanel.hidden = true
-  torPanel.hidden = true
-  pwPanel.hidden = true
-  impPanel.hidden = true
+// at: yeni sekme sayfasındaki arama kutusunun yeri; liste kutunun tam üstünde açılır
+async function openPalette(text: string, newTab: boolean, anchored = false, at?: { x: number; y: number; width: number }) {
+  hidePanels()
   paletteNewTab = newTab
-  tools.hidden = true
-  await openOverlay()
-  body.classList.toggle('omni-open', anchored)
+  if (!(await openOverlay(anchored || !!at))) return
+  body.classList.toggle('omni-open', anchored || !!at)
+  palette.classList.toggle('in-page', !!at)
   palette.classList.toggle('anchored', anchored)
-  if (anchored) {
+  if (at) {
+    Object.assign(palette.style, { left: at.x + 'px', top: at.y + 'px', width: at.width + 'px' })
+  } else if (anchored) {
     const r = $('#omni').getBoundingClientRect()
     const width = Math.min(Math.max(r.width, 560), innerWidth - r.left - 10)
     Object.assign(palette.style, { left: r.left + 'px', top: r.top + 'px', width: width + 'px' })
@@ -259,7 +307,7 @@ async function openPalette(text: string, newTab: boolean, anchored = false) {
 }
 
 function looksLikeURL(s: string) {
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || (!/\s/.test(s) && /^(localhost|[\w-]+(\.[\w-]+)+|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#].*)?$/.test(s))
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || (!/\s/.test(s) && /^(localhost|\[[0-9a-f:]+\]|([\p{L}\p{N}_-]+\.)+(?=[\p{N}-]*\p{L})[\p{L}\p{N}-]+\.?|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#].*)?$/iu.test(s))
 }
 
 let suggestions: { url: string; title: string }[] = []
@@ -301,7 +349,7 @@ function renderResults() {
 
   const needle = text.toLocaleLowerCase('tr')
   const tabs = (state?.tabs ?? []).filter(
-    (t) => !needle || t.title.toLocaleLowerCase('tr').includes(needle) || t.url.toLowerCase().includes(needle),
+    (t) => (!needle && !!t.url) || (!!needle && (t.title.toLocaleLowerCase('tr').includes(needle) || t.url.toLowerCase().includes(needle))),
   )
   const sections: string[] = []
   const tabItems: Item[] = tabs.map((t) => ({
@@ -396,15 +444,8 @@ $('#omni').onclick = () => openPalette(activeTab()?.url ?? '', false, true)
 // ---------- Araçlar paneli ----------
 
 async function openTools() {
-  kalkanPanel.hidden = true
-  vpnPanel.hidden = true
-  torPanel.hidden = true
-  pwPanel.hidden = true
-  impPanel.hidden = true
-  hidePalette()
-  await openOverlay()
-  $('#tools-main').hidden = false
-  $('#env-editor').hidden = true
+  hidePanels()
+  if (!(await openOverlay())) return
   renderTools()
   const btn = $('#tools-btn').getBoundingClientRect()
   if (state?.layout === 'side') {
@@ -421,19 +462,13 @@ function renderTools() {
   const web = !!tab?.url && /^https?:/.test(tab.url)
   $('#clear-host').textContent = web ? hostOf(tab!.url) : ''
   tools.querySelector<HTMLButtonElement>('[data-tool="clear-site"]')!.disabled = !web
-  $('#split-label').textContent = state.split ? 'Bölünmüş ekranı kapat' : 'Bölünmüş ekran'
+  $('#split-label').textContent = state.split ? 'Tek ekran' : 'Ekranı böl'
   tools.querySelectorAll<HTMLButtonElement>('#device-seg button').forEach((b) => b.classList.toggle('on', b.dataset.arg === state!.device))
-  tools.querySelectorAll<HTMLButtonElement>('#layout-seg button').forEach((b) => b.classList.toggle('on', b.dataset.layout === state!.layout))
-  tools.querySelectorAll<HTMLButtonElement>('#dev-seg button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'on') === state!.devMode))
-
-  tools.querySelectorAll<HTMLButtonElement>('#sleep-seg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.arg) === state!.sleepMinutes))
-  $('#sleep-count').textContent = state.sleepingCount ? `${state.sleepingCount} sekme uyuyor` : ''
-
   const envBox = $('#tools-env')
   if (state.env) {
     envBox.innerHTML = `<div class="envname">${esc(state.env.name)}</div>${envSegment(state.env, false)}`
   } else {
-    envBox.innerHTML = `<p class="empty">Bu adres bir projeye bağlı değil. "Düzenle" ile localhost, test ve canlı adreslerini ekleyebilirsin.</p>`
+    envBox.innerHTML = `<p class="empty">Bu adres bir projeye bağlı değil.</p>`
   }
 }
 
@@ -449,19 +484,95 @@ document.addEventListener('click', (e) => {
   api.tool(name, name === 'env' ? Number(arg) : arg)
 })
 
-tools.querySelectorAll<HTMLButtonElement>('#dev-seg button').forEach((b) => {
-  b.onclick = () => api.tool('dev-mode', b.dataset.v) // panel açık kalır, satırlar hemen belirir
-})
+// ---------- Ayarlar ----------
 
-tools.querySelectorAll<HTMLButtonElement>('#sleep-seg button').forEach((b) => {
-  b.onclick = () => api.tool('sleep', Number(b.dataset.arg)) // panel açık kalır
-})
+type Pane = 'general' | 'look' | 'privacy' | 'data' | 'dev' | 'about'
+const paneTabs = Array.from(settingsPanel.querySelectorAll<HTMLButtonElement>("[data-pane]"))
 
-tools.querySelectorAll<HTMLButtonElement>('#layout-seg button').forEach((b) => {
-  b.onclick = () => {
-    if (b.dataset.layout !== state?.layout) api.tool('layout')
-    closeOverlay()
+async function openSettings(pane?: Pane) {
+  hidePanels()
+  if (!(await openOverlay())) return
+  if (pane) showPane(pane)
+  renderSettings()
+  settingsPanel.hidden = false
+  paneTabs.find((b) => b.classList.contains('on'))!.focus()
+}
+
+function showPane(pane: Pane) {
+  for (const b of paneTabs) {
+    const on = b.dataset.pane === pane
+    b.classList.toggle('on', on)
+    b.setAttribute('aria-selected', String(on))
+    b.tabIndex = on ? 0 : -1
+    $('#pane-' + b.dataset.pane).hidden = !on
   }
+  $('#panes').scrollTop = 0
+  if (pane === 'dev') loadEditor()
+}
+
+paneTabs.forEach((b, i) => {
+  b.onclick = () => showPane(b.dataset.pane as Pane)
+  b.onkeydown = (e) => {
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const next = paneTabs[(i + step + paneTabs.length) % paneTabs.length]
+    showPane(next.dataset.pane as Pane)
+    next.focus()
+  }
+})
+
+const setSwitch = (sel: string, on: boolean) => $(sel).setAttribute('aria-checked', String(on))
+
+function renderSettings() {
+  const s = state!
+  $('#default-desc').textContent = s.defaultBrowser ? 'Bağlantılar Light ile açılıyor.' : 'Diğer uygulamalardaki bağlantılar Light ile açılsın.'
+  const def = $<HTMLButtonElement>('#set-default')
+  def.disabled = s.defaultBrowser
+  def.textContent = s.defaultBrowser ? 'Varsayılan' : 'Varsayılan yap'
+
+  settingsPanel.querySelectorAll<HTMLButtonElement>('#sleep-seg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.arg) === s.sleepMinutes))
+  $('#sleep-count').textContent = s.sleepingCount ? `Şu an ${s.sleepingCount} sekme uyuyor.` : ''
+  settingsPanel.querySelectorAll<HTMLButtonElement>('#layout-pick button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.layout === s.layout)))
+
+  setSwitch('#set-kalkan', s.kalkan.enabled)
+  const v = s.vpn
+  $('#set-vpn-desc').textContent =
+    v.status === 'on'
+      ? `Bağlı: ${countryName(v.country) || v.ip}`
+      : v.status === 'connecting'
+        ? 'Bağlanıyor'
+        : v.status === 'error'
+          ? 'Bağlanamadı. Tünel dönene kadar sayfalar açılmaz.'
+          : 'Kapalı. Siteler gerçek IP adresini görüyor.'
+
+  setSwitch('#set-dev', s.devMode)
+  $('#dev-more').hidden = !s.devMode
+
+  const u = s.update
+  $('#set-version').textContent = `Sürüm ${u.version}`
+  $('#set-update-desc').textContent = {
+    idle: 'Günde birkaç kez kendiliğinden denetlenir.',
+    checking: 'Denetleniyor…',
+    current: 'Light güncel.',
+    available: `Light ${u.latest} çıktı.`,
+    downloading: `Light ${u.latest} iniyor…`,
+    downloaded: `Light ${u.latest} kurulmaya hazır.`,
+    error: 'Güncellemeler denetlenemedi.',
+  }[u.status]
+  $<HTMLButtonElement>('#set-update').disabled = u.status === 'checking' || u.status === 'downloading'
+}
+
+$('#settings-close').onclick = closeOverlay
+$('#set-default').onclick = () => api.tool('default-browser')
+$('#set-update').onclick = () => api.tool('update')
+$('#set-kalkan').onclick = () => api.tool('kalkan-power', state!.kalkan.enabled ? 'off' : 'on')
+$('#set-dev').onclick = () => api.tool('dev-mode', state!.devMode ? 'off' : 'on')
+settingsPanel.querySelectorAll<HTMLButtonElement>('#sleep-seg button').forEach((b) => {
+  b.onclick = () => api.tool('sleep', Number(b.dataset.arg))
+})
+settingsPanel.querySelectorAll<HTMLButtonElement>('#layout-pick button').forEach((b) => {
+  b.onclick = () => api.tool('layout', b.dataset.layout)
 })
 
 // ---------- Kalkan paneli ----------
@@ -476,11 +587,8 @@ function anchorPanel(panel: HTMLElement, button: HTMLElement) {
 }
 
 async function openKalkan() {
-  hidePalette()
-  tools.hidden = true
-  vpnPanel.hidden = true
-  torPanel.hidden = true
-  await openOverlay()
+  hidePanels()
+  if (!(await openOverlay())) return
   renderKalkan()
   anchorPanel(kalkanPanel, $('#kalkan-btn'))
   kalkanPanel.hidden = false
@@ -975,11 +1083,8 @@ const torMap = (() => {
 
 async function openTor() {
   if (!state?.tor) return
-  hidePalette()
-  tools.hidden = true
-  kalkanPanel.hidden = true
-  vpnPanel.hidden = true
-  await openOverlay()
+  hidePanels()
+  if (!(await openOverlay())) return
   $<HTMLSelectElement>('#tor-exit').value = state.tor.exitCountry
   anchorPanel(torPanel, $('#tor-btn'))
   torPanel.hidden = false
@@ -1049,27 +1154,19 @@ const ICON_TRASH = '<svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M
 
 let pwItems: PasswordList['items'] = []
 
-async function hidePanelsAndOverlay() {
-  hidePalette()
-  tools.hidden = true
-  kalkanPanel.hidden = true
-  vpnPanel.hidden = true
-  torPanel.hidden = true
-  pwPanel.hidden = true
-  impPanel.hidden = true
-  await openOverlay()
-}
-
 function placePanel(panel: HTMLElement) {
   anchorPanel(panel, $('#tools-btn'))
   panel.hidden = false
 }
 
 async function openPasswords() {
-  await hidePanelsAndOverlay()
+  hidePanels()
+  if (!(await openOverlay())) return
+  const run = overlayRun
   const data = await api.passwords()
+  if (run !== overlayRun) return
   pwItems = data.items
-  $('#pw-sub').textContent = data.available ? `${pwItems.length} kayıtlı hesap` : 'Sistem anahtarlığı kullanılamıyor'
+  $('#pw-sub').textContent = data.available ? `${pwItems.length} kayıtlı hesap` : 'Şifre kasası açılamıyor'
   $<HTMLInputElement>('#pw-q').value = ''
   renderPasswords(data.available)
   placePanel(pwPanel)
@@ -1082,7 +1179,9 @@ function renderPasswords(available = true) {
   const shown = pwItems.filter((p) => !needle || (p.host + ' ' + p.username).toLocaleLowerCase('tr').includes(needle))
   list.replaceChildren()
   if (!available) {
-    list.innerHTML = '<p class="empty">Bu sistemde güvenli anahtarlık bulunamadı, bu yüzden şifre kaydedilmiyor. Linux\'ta GNOME Keyring ya da KWallet kurulu olmalı.</p>'
+    list.innerHTML = api.platform === 'linux'
+      ? '<p class="empty">Bu sistemde güvenli anahtarlık bulunamadı, bu yüzden şifre kaydedilmiyor. GNOME Keyring ya da KWallet kurulu olmalı.</p>'
+      : '<p class="empty">Şifre kasası açılamadı. Kayıtlı şifrelerin duruyor ama üzerine yazılmasın diye kayıt kapalı. Light\'ı yeniden başlatıp anahtarlık sorusuna izin ver.</p>'
     return
   }
   if (!shown.length) {
@@ -1131,8 +1230,11 @@ $('#pw-import').onclick = async () => {
 $('#pw-export').onclick = () => api.passwordAction('export')
 
 async function openImport() {
-  await hidePanelsAndOverlay()
+  hidePanels()
+  if (!(await openOverlay())) return
+  const run = overlayRun
   const sources = await api.importSources()
+  if (run !== overlayRun) return
   const list = $('#imp-list')
   list.replaceChildren()
   if (!sources.length) list.innerHTML = '<p class="empty">Bu bilgisayarda Chrome, Brave, Edge ya da Arc profili bulunamadı.</p>'
@@ -1162,6 +1264,9 @@ document.addEventListener('click', (e) => {
   if (!b) return
   if (b.dataset.open === 'passwords') openPasswords()
   if (b.dataset.open === 'import') openImport()
+  if (b.dataset.open === 'vpn') openVpn()
+  if (b.dataset.open === 'settings') openSettings()
+  if (b.dataset.open === 'settings-dev') openSettings('dev')
 })
 
 $('#star').onclick = () => api.tool('bookmark')
@@ -1214,11 +1319,9 @@ api.onFindResult((active, matches) => {
 let draft: EnvGroupData[] = []
 const DEFAULT_LABELS = ['Yerel', 'Test', 'Canlı']
 
-$('#env-edit-btn').onclick = async () => {
+async function loadEditor() {
   draft = (await api.getEnvironments()).map((g) => ({ name: g.name, urls: g.urls.map((u) => ({ ...u })) }))
   if (!draft.length) draft.push(emptyGroup())
-  $('#tools-main').hidden = true
-  $('#env-editor').hidden = false
   renderEditor()
 }
 
@@ -1260,10 +1363,7 @@ $('#env-add').onclick = () => {
   draft.push(emptyGroup())
   renderEditor()
 }
-$('#env-cancel').onclick = () => {
-  $('#env-editor').hidden = true
-  $('#tools-main').hidden = false
-}
+$('#env-cancel').onclick = loadEditor
 $('#env-save').onclick = () => {
   const clean = draft
     .map((g) => ({
@@ -1275,7 +1375,9 @@ $('#env-save').onclick = () => {
     }))
     .filter((g) => g.urls.length >= 2)
   api.saveEnvironments(clean)
-  closeOverlay()
+  const btn = $('#env-save')
+  btn.textContent = 'Kaydedildi'
+  setTimeout(() => (btn.textContent = 'Kaydet'), 1500)
 }
 
 // ---------- Bildirim ----------
@@ -1299,8 +1401,9 @@ api.onToast((text, action, duration = 4500) => {
 
 api.onState(render)
 api.onCommand((cmd) => {
-  if (cmd.type === 'palette') openPalette(cmd.text, cmd.newTab)
+  if (cmd.type === 'palette') openPalette(cmd.text, cmd.newTab, false, cmd.at)
   if (cmd.type === 'tools') openTools()
+  if (cmd.type === 'settings') openSettings()
   if (cmd.type === 'find') openFind()
   if (cmd.type === 'kalkan') openKalkan()
   if (cmd.type === 'vpn') openVpn()

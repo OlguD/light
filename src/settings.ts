@@ -3,6 +3,7 @@
 import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { writeAtomic } from './store'
 
 export type Layout = 'top' | 'side'
 
@@ -45,8 +46,7 @@ export function getSettings(): Settings {
 
 export function saveSettings(patch: Partial<Settings>) {
   cache = { ...getSettings(), ...patch }
-  fs.mkdirSync(path.dirname(file()), { recursive: true })
-  fs.writeFileSync(file(), JSON.stringify(cache, null, 2))
+  writeAtomic(file(), JSON.stringify(cache, null, 2))
 }
 
 // Adresin hangi ortam grubuna ait olduğunu bulur.

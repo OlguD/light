@@ -18,12 +18,14 @@ export interface Login {
 
 const file = () => path.join(app.getPath('userData'), 'sifreler.bin')
 let vault: Login[] | null = null
+let unreadable = false // kasa var ama açılamadı (ör. Anahtar Zinciri izni reddedildi)
 
 // Linux'ta anahtarlık yoksa Electron şifreyi düz metne yakın saklar; o durumda kasa kapalı.
 export function vaultAvailable() {
   if (!safeStorage.isEncryptionAvailable()) return false
   if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') return false
-  return true
+  all() // kasa açılamıyorsa üzerine yazmamak için kapalı say
+  return !unreadable
 }
 
 function all(): Login[] {
@@ -31,7 +33,10 @@ function all(): Login[] {
   vault = []
   try {
     if (fs.existsSync(file())) vault = JSON.parse(safeStorage.decryptString(fs.readFileSync(file())))
-  } catch {}
+  } catch (err) {
+    unreadable = true
+    console.error('Şifre kasası açılamadı:', err)
+  }
   return vault!
 }
 

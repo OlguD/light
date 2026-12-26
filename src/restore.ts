@@ -3,6 +3,7 @@
 import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { writeAtomic } from './store'
 
 export interface SavedTab {
   url: string
@@ -33,7 +34,7 @@ export function loadSession(): SavedWindow[] {
 export function saveSession(get: () => SavedWindow[], now = false) {
   const write = () => {
     timer = null
-    fs.writeFileSync(file(), JSON.stringify(get()))
+    writeAtomic(file(), JSON.stringify(get()))
   }
   if (now) {
     if (timer) clearTimeout(timer)

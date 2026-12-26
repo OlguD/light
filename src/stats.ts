@@ -5,6 +5,7 @@
 import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { writeAtomic } from './store'
 
 interface Stats {
   since: number
@@ -46,14 +47,22 @@ function get(): Stats {
 
 function save() {
   if (timer) return
-  timer = setTimeout(() => {
-    timer = null
-    const s = get()
-    // Alan adı listesi büyümesin: en çok engellenen 300'ü tut.
-    const top = Object.entries(s.hosts).sort((a, b) => b[1] - a[1]).slice(0, 300)
-    s.hosts = Object.fromEntries(top)
-    fs.writeFile(file(), JSON.stringify(s), () => {})
-  }, 3000)
+  timer = setTimeout(write, 3000)
+}
+
+function write() {
+  if (timer) clearTimeout(timer)
+  timer = null
+  const s = get()
+  // Alan adı listesi büyümesin: en çok engellenen 300'ü tut.
+  const top = Object.entries(s.hosts).sort((a, b) => b[1] - a[1]).slice(0, 300)
+  s.hosts = Object.fromEntries(top)
+  writeAtomic(file(), JSON.stringify(s))
+}
+
+// Çıkarken bekleyen kayıt varsa hemen yaz.
+export function flushStats() {
+  if (timer) write()
 }
 
 const today = () => new Date().toLocaleDateString('sv-SE') // YYYY-MM-DD, yerel saatle

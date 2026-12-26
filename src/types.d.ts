@@ -61,6 +61,7 @@ interface UIState {
   deviceRect: Rect | null
   pageRect: Rect
   split: boolean
+  splitRight: boolean // etkin sekme sağ yarıda mı
   kalkan: KalkanInfo
   bookmarked: boolean
   defaultBrowser: boolean
@@ -83,7 +84,7 @@ interface EnvGroupData {
 }
 
 // Ana süreçten arayüze gelen komutlar
-type UICommand = { type: 'palette'; text: string; newTab: boolean } | { type: 'tools' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' }
+type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' }
 
 type ToolName =
   | 'env'
@@ -125,7 +126,8 @@ interface BrowserAPI {
   forward(): void
   reload(): void
   stop(): void
-  openOverlay(): Promise<Snapshot[]>
+  openOverlay(sharp: boolean): Promise<Snapshot[]>
+  showOverlay(): void
   closeOverlay(): void
   tool(name: ToolName, arg?: string | number): void
   getEnvironments(): Promise<EnvGroupData[]>
