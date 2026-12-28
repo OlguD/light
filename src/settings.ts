@@ -31,7 +31,10 @@ export interface Settings {
   sleepMinutes: number // kullanılmayan sekme kaç dakika sonra uyusun (0 = kapalı)
   devMode: boolean // ortam geçişi ve geliştirici araçları görünsün mü
   vpn: { enabled: boolean; provider: VpnProvider; custom: string } // custom: kendi proxy adresi
+  torLevel: TorLevel // Tor penceresinin güvenlik seviyesi
 }
+
+export type TorLevel = 'standard' | 'safer' | 'safest'
 
 const DEFAULTS: Settings = {
   newTab: { background: 'gun', dim: 45, name: '', clock: true, stats: true, sites: 'auto', own: [], hidden: [] },
@@ -41,6 +44,7 @@ const DEFAULTS: Settings = {
   sleepMinutes: 30,
   devMode: false,
   vpn: { enabled: false, provider: 'warp', custom: '' },
+  torLevel: 'standard',
 }
 
 const file = () => path.join(app.getPath('userData'), 'ayarlar.json')

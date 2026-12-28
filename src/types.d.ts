@@ -71,6 +71,7 @@ interface UIState {
   devMode: boolean
   vpn: VpnInfo
   tor: TorInfo | null // sadece Tor penceresinde
+  torLevel: 'standard' | 'safer' | 'safest' | null
 }
 
 interface Snapshot {
@@ -88,6 +89,7 @@ type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: num
 
 type ToolName =
   | 'inspect'
+  | 'tor-level'
   | 'env'
   | 'clear-site'
   | 'device'

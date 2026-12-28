@@ -3123,3 +3123,38 @@ body.picking #scrim {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* ---------- Hayalet modu ---------- */
+
+.tor-level {
+  padding: 0 16px;
+}
+
+#tor-level-desc {
+  padding-top: 6px;
+}
+
+.ghost {
+  margin: 4px 16px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.ghost summary {
+  color: var(--text);
+  font-weight: 500;
+  cursor: default;
+}
+
+.ghost ul {
+  margin: 8px 0 2px;
+  padding-left: 16px;
+  line-height: 1.45;
+}
+
+.ghost li + li {
+  margin-top: 4px;
+}

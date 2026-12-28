@@ -1104,7 +1104,16 @@ new MutationObserver(() => {
   if (torPanel.hidden) torMap.stop()
 }).observe(torPanel, { attributes: true, attributeFilter: ['hidden'] })
 
+const TOR_LEVEL_DESC: Record<string, string> = {
+  standard: 'Bütün siteler çalışır. Hayalet modu izleri gizler.',
+  safer: 'HTTPS olmayan sitelerde JavaScript kapalı. Çoğu site çalışır.',
+  safest: 'JavaScript her yerde kapalı. Birçok site bozulur ama en az iz kalır.',
+}
+
 function renderTor() {
+  const level = state!.torLevel ?? 'standard'
+  torPanel.querySelectorAll<HTMLButtonElement>('#tor-level button').forEach((b) => b.classList.toggle('on', b.dataset.arg === level))
+  $('#tor-level-desc').textContent = TOR_LEVEL_DESC[level]
   const v = state!.tor!
   torMap.update(v)
   for (const st of ['on', 'starting', 'downloading', 'error', 'off']) torPanel.classList.toggle(st, v.status === st)

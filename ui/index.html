@@ -183,6 +183,18 @@
         Çıkış ülkesi
         <select id="tor-exit"><option value="">Otomatik</option><option value="DE">Almanya</option><option value="NL">Hollanda</option><option value="SE">İsveç</option><option value="CH">İsviçre</option><option value="FR">Fransa</option><option value="GB">Birleşik Krallık</option><option value="FI">Finlandiya</option><option value="AT">Avusturya</option><option value="RO">Romanya</option><option value="US">ABD</option><option value="CA">Kanada</option></select>
       </div>
+      <div class="sec">Güvenlik seviyesi</div>
+      <div class="tor-level"><span class="seg" id="tor-level"><button data-tool="tor-level" data-arg="standard">Standart</button><button data-tool="tor-level" data-arg="safer">Daha güvenli</button><button data-tool="tor-level" data-arg="safest">En güvenli</button></span></div>
+      <p class="hint" id="tor-level-desc"></p>
+      <details class="ghost">
+        <summary>Hayalet modu açık</summary>
+        <ul>
+          <li>Sayfa alanı standart ölçülere yuvarlanır; ekran, pencere ve piksel yoğunluğu herkeste aynı görünür.</li>
+          <li>Saat dilimi UTC, dil İngilizce, sistem Windows görünür; işlemci ve bellek sabit.</li>
+          <li>Canvas okuması boş döner; WebGL, WebGPU ve ses izi kapalı.</li>
+          <li>WebRTC yok, gerçek IP sızamaz. Zamanlayıcı 100 ms hassasiyette.</li>
+        </ul>
+      </details>
       <p class="hint">Bu pencere kapanınca geçmiş ve çerezler silinir. Bir hesaba giriş yaparsan site seni tanır.</p>
     </div>
 

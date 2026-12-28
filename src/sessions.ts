@@ -2,6 +2,7 @@
 
 import { app, BrowserWindow, dialog, session, Session, WebContents } from 'electron'
 import path from 'node:path'
+import { getSettings } from './settings'
 
 // Sorulmadan verilmeyecek izinler.
 const ASK: Record<string, string> = {
@@ -108,11 +109,59 @@ export function createIncognitoSession(): Session {
   return ses
 }
 
-// Saat dilimi de konumu ele verir; Tor sekmelerinde UTC görünür.
+// Hayalet modu, ana süreç tarafı: saat dilimi UTC, dil İngilizce, WebRTC proxy dışına çıkamaz,
+// güvenlik seviyesine göre JavaScript kapanır. Sayfa içindeki korumalar tor-preload.ts'te.
+const ghosted = new WeakSet<WebContents>()
+
 export async function hideTimezone(wc: WebContents) {
   try {
     if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
     await wc.debugger.sendCommand('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
+    await wc.debugger.sendCommand('Emulation.setLocaleOverride', { locale: 'en-US' })
+  } catch {}
+  wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+  if (ghosted.has(wc)) return
+  ghosted.add(wc)
+  // "Daha güvenli" seviyede JavaScript'in açık olup olmayacağı gidilen adrese göre değişir
+  wc.on('did-start-navigation', (...args: unknown[]) => {
+    const d = args[0] as { url?: string; isMainFrame?: boolean; isSameDocument?: boolean }
+    const url = d?.url ?? (args[1] as string)
+    const main = d?.isMainFrame ?? (args[3] as boolean)
+    const same = d?.isSameDocument ?? (args[2] as boolean)
+    if (main && !same && url) applyTorLevel(wc, url)
+  })
+  // Site değişince sayfa yeni bir işleme taşınabiliyor ve ayar oraya ulaşmayabiliyor.
+  // Sayfa açıldığında JavaScript kapalı olmalıysa ayarı tekrar ver ve bir kez yenile.
+  let reloadedFor = ''
+  wc.on('did-navigate', (_e, url: string) => {
+    if (!scriptsShouldBeOff(url)) return void (reloadedFor = '')
+    if (reloadedFor === url) return
+    reloadedFor = url
+    applyTorLevel(wc, url).then(() => !wc.isDestroyed() && wc.reload())
+  })
+  await applyTorLevel(wc, wc.getURL())
+}
+
+// Standart: her şey çalışır. Daha güvenli: HTTPS olmayan sitelerde JavaScript kapalı.
+// En güvenli: bütün web sitelerinde JavaScript kapalı. Light'ın kendi sayfaları etkilenmez.
+function scriptsShouldBeOff(url: string) {
+  const level = getSettings().torLevel
+  try {
+    const u = new URL(url)
+    const web = u.protocol === 'http:' || u.protocol === 'https:'
+    const secure = u.protocol === 'https:' || u.hostname.endsWith('.onion')
+    return web && (level === 'safest' || (level === 'safer' && !secure))
+  } catch {
+    return false
+  }
+}
+
+export async function applyTorLevel(wc: WebContents, url: string) {
+  if (wc.isDestroyed()) return
+  const off = scriptsShouldBeOff(url)
+  try {
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+    await wc.debugger.sendCommand('Emulation.setScriptExecutionDisabled', { value: off })
   } catch {}
 }
 

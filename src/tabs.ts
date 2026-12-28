@@ -141,6 +141,11 @@ export class Win {
 
   // ---------- Sekmeler ----------
 
+  // Penceredeki bütün sekmelerin içerikleri (uyuyanlar hariç)
+  allContents(): WebContents[] {
+    return this.tabs.map((t) => t.wc).filter((wc): wc is WebContents => !!wc && !wc.isDestroyed())
+  }
+
   get activeContents(): WebContents | null {
     return this.active?.wc ?? null
   }
@@ -476,7 +481,7 @@ export class Win {
           scale: rect.width / d.width,
         })
       } else {
-        active.view.setBounds(page)
+        active.view.setBounds(this.tor ? letterbox(page) : page)
       }
       visible.add(active)
     }
@@ -980,6 +985,7 @@ export class Win {
       devMode: getSettings().devMode,
       vpn: vpnState(),
       tor: this.tor ? torState() : null,
+      torLevel: this.tor ? getSettings().torLevel : null,
     }
     this.window.webContents.send('state', state)
     this.onChange()
@@ -1012,4 +1018,12 @@ function usableColor(color: string) {
   const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
   const sat = Math.max(r, g, b) - Math.min(r, g, b)
   return lum > 0.12 && lum < 0.85 && sat > 40
+}
+
+// Hayalet modu: Tor penceresinde sayfa alanı 200 × 100 piksellik adımlara yuvarlanır ve ortalanır.
+// Böylece pencere boyutu kişiden kişiye değişen bir iz olmaktan çıkar (Tor Browser'daki "letterboxing").
+function letterbox(page: Rect): Rect {
+  const width = page.width >= 600 ? Math.floor(page.width / 200) * 200 : page.width
+  const height = page.height >= 400 ? Math.floor(page.height / 100) * 100 : page.height
+  return { x: page.x + Math.floor((page.width - width) / 2), y: page.y + Math.floor((page.height - height) / 2), width, height }
 }

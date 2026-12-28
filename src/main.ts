@@ -25,7 +25,7 @@ import { buildMenu } from './menu'
 import { clearFinished, downloadAction, downloadList, handleWillDownload, openDownloadsFolder, setDefaultSession, startDownloads } from './downloads'
 import { pageInfo, pageSummary, readStore, StoreKind, toggleInspect, writeStore } from './design'
 import { loadSession, saveSession, SavedWindow } from './restore'
-import { createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
+import { applyTorLevel, createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
 import { getSettings, Layout, saveSettings } from './settings'
 import { flushStats, resetStats } from './stats'
 import { NEW_TAB, newTabData, saveNewTabPrefs, setPhoto } from './newtab'
@@ -165,6 +165,16 @@ function runTool(w: Win, name: ToolName, arg?: string | number) {
     case 'vpn-custom': return setVpn({ custom: String(arg ?? '') })
     case 'vpn-check': return checkVpn()
     case 'tor-window': return createWindow({ tor: true })
+    case 'tor-level': {
+      const level = arg === 'safer' || arg === 'safest' ? arg : 'standard'
+      saveSettings({ torLevel: level })
+      // Açık Tor sekmelerine hemen uygula ve yenile
+      for (const tw of torWindows()) {
+        tw.sendState()
+        for (const wc of tw.allContents()) applyTorLevel(wc, wc.getURL()).then(() => /^https?:/.test(wc.getURL()) && wc.reload())
+      }
+      return
+    }
     case 'tor-retry': return torWindows().forEach(connectTor)
     case 'tor-newnym':
       if (!w.tor) return

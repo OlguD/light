@@ -27,6 +27,7 @@
 - **Ad and tracker blocker**, on by default (EasyList, EasyPrivacy, uBlock Origin lists; Ghostery's open-source engine)
 - **VPN** through Cloudflare WARP or your own SOCKS5/HTTP proxy; if the tunnel drops, pages don't load and the real IP doesn't leak
 - **Tor window**: Tor is downloaded on first use and verified with the Tor Browser Developers signing key; pick the exit country, get a new identity in one click
+- **Ghost mode** in Tor windows: the page area snaps to standard sizes (letterboxing); screen, pixel ratio, CPU, memory, time zone (UTC), language and OS look the same for everyone; canvas readback is blank; WebGL, WebGPU, offline audio and WebRTC are off; timers are rounded to 100 ms. Three security levels: Standard, Safer (no JavaScript on non-HTTPS sites), Safest (no JavaScript anywhere). It makes tracking much harder, but Tor Browser is still the choice when anonymity is life-critical
 - **Password manager**: vault encrypted with the system keychain; a password only goes to its own site and only when you pick it; CSV import/export
 - **Fast download manager**: large files download over 8 connections at once (a finished connection takes over half of the largest remaining part), pause and resume, survives restarts, keeps VPN/Tor/private settings; no third-party code
 - **Bookmarks and import** from Chrome, Brave, Edge and Arc (bookmarks and history)
