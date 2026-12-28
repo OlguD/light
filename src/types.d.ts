@@ -84,7 +84,7 @@ interface EnvGroupData {
 }
 
 // Ana süreçten arayüze gelen komutlar
-type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' } | { type: 'picker' } | { type: 'design' } | { type: 'convert' }
+type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' } | { type: 'picker' } | { type: 'design' } | { type: 'convert' } | { type: 'storage' } | { type: 'info' }
 
 type ToolName =
   | 'inspect'
@@ -151,6 +151,9 @@ interface BrowserAPI {
   capturePage(): Promise<{ image: string; rect: Rect } | null>
   download(url: string): void
   copy(text: string): void
+  readStore(kind: 'cookies' | 'local' | 'session'): Promise<{ key: string; value: string; meta?: string }[] | null>
+  writeStore(kind: 'cookies' | 'local' | 'session', action: 'set' | 'remove' | 'clear', key?: string, value?: string): Promise<void>
+  pageInfo(): Promise<PageInfo | null>
   onCommand(cb: (cmd: UICommand) => void): void
   onToast(cb: (text: string, action?: { id: string; label: string }, duration?: number) => void): void
 }
@@ -191,4 +194,15 @@ interface PageSummary {
   colors: { hex: string; kinds: string[] }[]
   fonts: { family: string; stack: string; weights: number[]; sizes: number[]; web: boolean }[]
   images: { src: string; w: number; h: number; kind: string }[]
+}
+
+interface PageInfo {
+  url: string
+  host: string
+  og: { title: string; description: string; image: string; site: string; type: string; card: string }
+  tags: { title: string; description: string; canonical: string; lang: string; robots: string; viewport: string; charset: string; themeColor: string }
+  structure: { h1: string[]; h2: number; h3: number; images: number; noAlt: number; links: number; external: number; forms: number }
+  tech: { name: string; kind: string }[]
+  speed: { ttfb: number; dom: number; load: number; requests: number; bytes: number } | null
+  headers: Record<string, string>
 }

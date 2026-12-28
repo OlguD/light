@@ -229,6 +229,8 @@
         <button data-open="picker" title="Renk al (⌥⌘C)"><svg viewBox="0 0 16 16"><path d="m9.5 3.5 3 3M11 2.2a1.6 1.6 0 0 1 2.8 2.8L12 6.8 9.2 4z" /><path d="M10.4 5.6 4.2 11.8 3 13l1.2-.3 6.2-6.2" /></svg><span>Renk al</span></button>
         <button data-open="design" title="Renkler, yazı tipleri ve görseller"><svg viewBox="0 0 16 16"><circle cx="5.2" cy="5.2" r="2.6" /><circle cx="10.8" cy="5.2" r="2.6" /><path d="M3 13.5 6 9l2 3 1.5-2 3.5 3.5z" /></svg><span>Palet</span></button>
         <button data-open="convert" title="Dönüştürücü: JWT, Base64, URL, zaman (⌥⌘D)"><svg viewBox="0 0 16 16"><path d="M2.5 5.5h9l-2.5-2.5M13.5 10.5h-9l2.5 2.5" /></svg><span>Dönüştür</span></button>
+        <button data-open="storage" title="Çerezler, localStorage ve sessionStorage"><svg viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="1.8" /><path d="M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8" /></svg><span>Depolama</span></button>
+        <button data-open="info" title="Meta etiketleri, teknolojiler ve hız"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" /><path d="M8 7.4v3.4M8 5.1v.1" /></svg><span>Sayfa bilgisi</span></button>
       </div>
       <hr />
       <button class="row" data-tool="incognito"><svg viewBox="0 0 16 16"><path d="M2 7.5h12M4 7.5l1.2-4h5.6l1.2 4" /><circle cx="5" cy="11" r="2" /><circle cx="11" cy="11" r="2" /></svg>Yeni gizli pencere <span class="keys"><i>⇧</i><i>⌘</i><i>N</i></span></button>
@@ -272,6 +274,33 @@
       </div>
       <div class="conv-in"><textarea id="conv-q" spellcheck="false" placeholder="Bir şey yapıştır: token, Base64, adres, zaman damgası ya da JSON"></textarea></div>
       <div id="conv-out"></div>
+    </div>
+
+    <!-- Depolama: çerezler, localStorage, sessionStorage -->
+    <div id="store" class="panel glass-strong" hidden>
+      <div class="kalkan-head">
+        <div class="shield store-mark"><svg viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="1.8" /><path d="M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8" /></svg></div>
+        <div>
+          <div class="kalkan-title">Depolama</div>
+          <div class="kalkan-host" id="store-host"></div>
+        </div>
+      </div>
+      <div class="store-tabs"><span class="seg" id="store-seg"><button data-kind="cookies" class="on">Çerezler</button><button data-kind="local">localStorage</button><button data-kind="session">sessionStorage</button></span></div>
+      <div class="pw-search"><input id="store-q" spellcheck="false" autocomplete="off" placeholder="Anahtar ya da değer ara" /></div>
+      <div id="store-list"></div>
+      <div class="pw-foot"><button id="store-add">Yeni kayıt</button><button id="store-clear" class="danger">Tümünü sil</button></div>
+    </div>
+
+    <!-- Sayfa bilgisi -->
+    <div id="info" class="panel glass-strong" hidden>
+      <div class="kalkan-head">
+        <div class="shield info-mark"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" /><path d="M8 7.4v3.4M8 5.1v.1" /></svg></div>
+        <div>
+          <div class="kalkan-title">Sayfa bilgisi</div>
+          <div class="kalkan-host" id="info-host"></div>
+        </div>
+      </div>
+      <div id="info-body"></div>
     </div>
 
     <!-- Renk damlalığı: sayfanın görüntüsü üstünde büyüteç -->

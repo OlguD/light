@@ -104,6 +104,8 @@ export function buildMenu(a: MenuActions) {
         { label: 'Renk Al', accelerator: 'CmdOrCtrl+Alt+C', click: onWin((w) => w.command({ type: 'picker' })) },
         { label: 'Renkler ve Yazı Tipleri', click: onWin((w) => w.command({ type: 'design' })) },
         { label: 'Dönüştürücü', accelerator: 'CmdOrCtrl+Alt+D', click: onWin((w) => w.command({ type: 'convert' })) },
+        { label: 'Depolama (Çerezler ve Storage)', click: onWin((w) => w.command({ type: 'storage' })) },
+        { label: 'Sayfa Bilgisi', click: onWin((w) => w.command({ type: 'info' })) },
         { type: 'separator' },
         { label: 'Ekran Görüntüsü', accelerator: 'CmdOrCtrl+Shift+S', click: () => a.tool('shot-visible') },
         { label: 'Tam Sayfa Ekran Görüntüsü', accelerator: 'CmdOrCtrl+Alt+Shift+S', click: () => a.tool('shot-full') },

@@ -32,6 +32,7 @@
 - **Command box** (⌘K) for addresses, search, open tabs, bookmarks and history
 - **Tab sleeping**, session restore, pinned tabs, split view, tabs on top or on the side
 - **Design tools**: inspect any element (font, colors, contrast grade, spacing; click to copy clean CSS, hold ⌥ to measure the distance to the selected element), a magnified color picker, the page's palette, fonts and images, and a converter for JWT, Base64, URL, timestamps and JSON
+- **Storage and page info**: view, edit and delete a site's cookies, localStorage and sessionStorage; see the social share card, SEO checks, the site's technologies, server headers and load timings
 - **Developer mode**: switch between Local / Test / Live of the same page, JSON viewer, device preview, clear site data, full-page screenshots
 
 Light is not as fingerprint-resistant as Tor Browser. For high-stakes anonymity, use Tor Browser.

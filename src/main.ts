@@ -22,7 +22,7 @@ import { enableKalkan, onBlockedChange, setKalkanEnabled, startKalkan, toggleKal
 import { setupExtensions } from './extensions'
 import { flushHistory, suggest } from './history'
 import { buildMenu } from './menu'
-import { pageSummary, toggleInspect } from './design'
+import { pageInfo, pageSummary, readStore, StoreKind, toggleInspect, writeStore } from './design'
 import { loadSession, saveSession, SavedWindow } from './restore'
 import { createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
 import { getSettings, Layout, saveSettings } from './settings'
@@ -241,6 +241,18 @@ ipcMain.on('tool', fromUI((w, name: ToolName, arg?: string | number) => runTool(
 ipcMain.handle('design:summary', (e) => {
   const wc = winOf(e)?.activeContents
   return wc && /^(https?|file):/.test(wc.getURL()) ? pageSummary(wc) : null
+})
+ipcMain.handle('store:read', (e, kind: StoreKind) => {
+  const wc = winOf(e)?.activeContents
+  return wc ? readStore(wc, kind) : null
+})
+ipcMain.handle('store:write', (e, kind: StoreKind, action: 'set' | 'remove' | 'clear', key?: string, value?: string) => {
+  const wc = winOf(e)?.activeContents
+  return wc ? writeStore(wc, kind, action, String(key ?? ''), String(value ?? '')).catch(() => {}) : undefined
+})
+ipcMain.handle('info:get', (e) => {
+  const wc = winOf(e)?.activeContents
+  return wc ? pageInfo(wc) : null
 })
 ipcMain.handle('design:capture', (e) => winOf(e)?.captureActive() ?? null)
 ipcMain.on('design:download', fromUI((w, url: string) => w.activeContents?.downloadURL(String(url))))

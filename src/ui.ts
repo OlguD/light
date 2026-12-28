@@ -24,6 +24,8 @@ const settingsPanel = $('#settings')
 const designPanel = $('#design')
 const convPanel = $('#conv')
 const pickerEl = $('#picker')
+const storePanel = $('#store')
+const infoPanel = $('#info')
 
 body.classList.toggle('mac', api.platform === 'darwin')
 body.classList.toggle('incognito', api.incognito)
@@ -269,7 +271,7 @@ function hidePalette() {
 
 function hidePanels() {
   hidePalette()
-  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel, designPanel, convPanel, pickerEl]) p.hidden = true
+  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel, designPanel, convPanel, pickerEl, storePanel, infoPanel]) p.hidden = true
   body.classList.remove('picking')
   pick = null
 }
@@ -1275,6 +1277,8 @@ document.addEventListener('click', (e) => {
   if (b.dataset.open === 'picker') openPicker()
   if (b.dataset.open === 'design') openDesign()
   if (b.dataset.open === 'convert') openConvert()
+  if (b.dataset.open === 'storage') openStorage()
+  if (b.dataset.open === 'info') openInfo()
 })
 
 $('#star').onclick = () => api.tool('bookmark')
@@ -1645,6 +1649,199 @@ function renderConvert() {
 
 convQ.oninput = renderConvert
 
+
+// ---------- Depolama ----------
+
+type StoreKind = 'cookies' | 'local' | 'session'
+let storeKind: StoreKind = 'cookies'
+let storeItems: { key: string; value: string; meta?: string }[] = []
+let storeOpen = '' // düzenlenen kaydın anahtarı; '\u0000yeni' yeni kayıt
+
+async function openStorage(kind: StoreKind = storeKind) {
+  hidePanels()
+  if (!(await openOverlay())) return
+  storeKind = kind
+  $<HTMLInputElement>('#store-q').value = ''
+  storeOpen = ''
+  const tab = activeTab()
+  $('#store-host').textContent = tab?.url && /^https?:/.test(tab.url) ? hostOf(tab.url) : ''
+  await loadStore()
+  placePanel(storePanel)
+}
+
+async function loadStore() {
+  storePanel.querySelectorAll<HTMLButtonElement>('#store-seg button').forEach((b) => b.classList.toggle('on', b.dataset.kind === storeKind))
+  const items = await api.readStore(storeKind)
+  storeItems = items ?? []
+  renderStore(items !== null)
+}
+
+function renderStore(ok = true) {
+  const list = $('#store-list')
+  const needle = $<HTMLInputElement>('#store-q').value.trim().toLocaleLowerCase('tr')
+  $<HTMLButtonElement>('#store-clear').disabled = !storeItems.length
+  $<HTMLButtonElement>('#store-add').disabled = !ok
+  if (!ok) {
+    list.innerHTML = '<p class="empty">Depolama sadece web sayfalarında açılır.</p>'
+    return
+  }
+  const shown = storeItems.filter((i) => !needle || (i.key + ' ' + i.value).toLocaleLowerCase('tr').includes(needle))
+  const editor = (key: string, value: string, isNew: boolean) => `
+    <div class="st-edit">
+      ${isNew ? '<input class="st-key" spellcheck="false" placeholder="Anahtar" />' : ''}
+      <textarea class="st-val" spellcheck="false" placeholder="Değer">${esc(value)}</textarea>
+      <div class="st-acts">
+        <button data-a="save" class="primary">Kaydet</button>
+        ${isNew ? '' : '<button data-a="copy">Kopyala</button><button data-a="remove" class="danger">Sil</button>'}
+        <button data-a="cancel">Vazgeç</button>
+      </div>
+    </div>`
+  let html = storeOpen === '\u0000yeni' ? `<div class="st-row open" data-key="\u0000yeni"><div class="st-k">Yeni kayıt</div>${editor('', '', true)}</div>` : ''
+  html += shown
+    .map((i) => `<div class="st-row${storeOpen === i.key ? ' open' : ''}" data-key="${esc(i.key)}">
+        <div class="st-line"><span class="st-k">${esc(i.key)}</span><span class="st-v">${esc(i.value.slice(0, 200))}</span></div>
+        ${i.meta ? `<div class="st-meta">${esc(i.meta)}</div>` : ''}
+        ${storeOpen === i.key ? editor(i.key, i.value, false) : ''}
+      </div>`)
+    .join('')
+  if (!html) html = `<p class="empty">${needle ? 'Eşleşen kayıt yok.' : storeKind === 'cookies' ? 'Bu site çerez bırakmamış.' : 'Bu sitede kayıt yok.'}</p>`
+  list.innerHTML = html
+  list.querySelector<HTMLTextAreaElement>('.st-row.open .st-key, .st-row.open .st-val')?.focus()
+}
+
+$('#store-list').addEventListener('click', async (e) => {
+  const t = e.target as HTMLElement
+  const row = t.closest<HTMLElement>('.st-row')
+  if (!row) return
+  const key = row.dataset.key!
+  const action = t.closest<HTMLElement>('[data-a]')?.dataset.a
+  if (!action) {
+    if (row.classList.contains('open') || t.closest('.st-edit')) return
+    storeOpen = key
+    return renderStore()
+  }
+  const val = row.querySelector<HTMLTextAreaElement>('.st-val')!.value
+  if (action === 'cancel') {
+    storeOpen = ''
+    return renderStore()
+  }
+  if (action === 'copy') {
+    api.copy(val)
+    return showToast('Değer kopyalandı', undefined, 2000)
+  }
+  if (action === 'save') {
+    const name = key === '\u0000yeni' ? row.querySelector<HTMLInputElement>('.st-key')!.value.trim() : key
+    if (!name) return row.querySelector<HTMLInputElement>('.st-key')?.focus()
+    await api.writeStore(storeKind, 'set', name, val)
+    storeOpen = ''
+    showToast(`${name} kaydedildi · sayfa yenilenince geçerli olur`, undefined, 2500)
+  }
+  if (action === 'remove') {
+    await api.writeStore(storeKind, 'remove', key)
+    storeOpen = ''
+  }
+  await loadStore()
+})
+
+$('#store-seg').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-kind]')
+  if (!b) return
+  storeKind = b.dataset.kind as StoreKind
+  storeOpen = ''
+  loadStore()
+})
+$<HTMLInputElement>('#store-q').oninput = () => renderStore()
+$('#store-add').onclick = () => {
+  storeOpen = '\u0000yeni'
+  renderStore()
+}
+$('#store-clear').onclick = async () => {
+  const btn = $<HTMLButtonElement>('#store-clear')
+  // Geri alınamaz: ilk tıklama sorar, ikincisi siler
+  if (!btn.classList.contains('armed')) {
+    btn.classList.add('armed')
+    btn.textContent = `${storeItems.length} kaydı sil?`
+    setTimeout(() => {
+      btn.classList.remove('armed')
+      btn.textContent = 'Tümünü sil'
+    }, 3000)
+    return
+  }
+  btn.classList.remove('armed')
+  btn.textContent = 'Tümünü sil'
+  await api.writeStore(storeKind, 'clear')
+  await loadStore()
+}
+
+// ---------- Sayfa bilgisi ----------
+
+async function openInfo() {
+  hidePanels()
+  const data = await api.pageInfo() // sayfa gizlenmeden önce okunur
+  if (!(await openOverlay())) return
+  const box = $('#info-body')
+  $('#info-host').textContent = data?.host ?? ''
+  if (!data) {
+    box.innerHTML = '<p class="empty">Sayfa bilgisi sadece web sayfalarında çalışır.</p>'
+    return placePanel(infoPanel)
+  }
+  const { og, tags, structure: st, tech, speed, headers } = data
+  const len = (s: string) => [...s].length
+  const checks: [boolean, string, string][] = [
+    [len(tags.title) >= 10 && len(tags.title) <= 60, 'Başlık', tags.title ? `${len(tags.title)} karakter${len(tags.title) > 60 ? ', aramada kesilir' : len(tags.title) < 10 ? ', çok kısa' : ''}` : 'yok'],
+    [len(tags.description) >= 50 && len(tags.description) <= 160, 'Açıklama', tags.description ? `${len(tags.description)} karakter${len(tags.description) > 160 ? ', aramada kesilir' : len(tags.description) < 50 ? ', kısa' : ''}` : 'yok'],
+    [st.h1.length === 1, 'H1', st.h1.length === 1 ? 'bir tane' : st.h1.length ? `${st.h1.length} tane, bir tane olmalı` : 'yok'],
+    [st.noAlt === 0, 'Görsel açıklaması', st.images ? (st.noAlt ? `${st.noAlt} / ${st.images} görselde alt yok` : `${st.images} görselin hepsinde var`) : 'görsel yok'],
+    [!!og.image, 'Paylaşım görseli', og.image ? 'var' : 'yok, paylaşınca görsel çıkmaz'],
+    [!!tags.canonical, 'Canonical', tags.canonical ? 'var' : 'yok'],
+    [!!tags.lang, 'Dil', tags.lang || 'belirtilmemiş'],
+    [!!tags.viewport, 'Mobil görünüm', tags.viewport ? 'viewport var' : 'viewport yok'],
+    [!/noindex/i.test(tags.robots), 'Arama motoru', /noindex/i.test(tags.robots) ? 'noindex: aramada çıkmaz' : 'dizinlenebilir'],
+  ]
+  const size = (b: number) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB')
+  const server = [headers['server'], headers['x-powered-by']].filter(Boolean).join(' · ')
+  const cdn = headers['cf-ray'] ? 'Cloudflare' : headers['x-vercel-id'] ? 'Vercel' : headers['x-nf-request-id'] ? 'Netlify' : ''
+  const title = og.title || tags.title
+  const desc = og.description || tags.description
+  box.innerHTML = `
+    <div class="sec">Paylaşım önizlemesi</div>
+    <div class="og-card">
+      ${og.image ? `<div class="og-img"><img src="${esc(og.image)}" alt="" /></div>` : '<div class="og-img none">Paylaşım görseli yok</div>'}
+      <div class="og-text"><span class="og-host">${esc(data.host)}</span><b>${esc(title || '(başlık yok)')}</b><span>${esc(desc || '(açıklama yok)')}</span></div>
+    </div>
+    <div class="sec">Kontroller <span class="dim">${checks.filter((c) => c[0]).length} / ${checks.length}</span></div>
+    <div class="checks">${checks.map(([ok, k, v]) => `<div class="check"><i class="${ok ? 'ok' : 'warn'}"></i><span>${k}</span><span class="dim">${esc(v)}</span></div>`).join('')}</div>
+    <div class="sec">Teknolojiler</div>
+    <div class="tech">${[...tech.map((t) => `<span><b>${esc(t.name)}</b> ${esc(t.kind)}</span>`), cdn && !tech.some((t) => t.name === cdn) ? `<span><b>${cdn}</b> Ağ</span>` : ''].join('') || '<p class="empty">Tanınan bir iz yok.</p>'}</div>
+    ${server ? `<div class="kv"><span>Sunucu</span><span>${esc(server)}</span></div>` : ''}
+    ${speed ? `<div class="sec">Yüklenme</div>
+    <div class="speed">
+      <div><b>${speed.ttfb} ms</b><span>İlk bayt</span></div>
+      <div><b>${speed.dom} ms</b><span>Sayfa hazır</span></div>
+      <div><b>${speed.load} ms</b><span>Tamamı</span></div>
+      <div><b>${speed.requests}</b><span>İstek</span></div>
+      <div><b>${size(speed.bytes)}</b><span>Aktarılan</span></div>
+    </div>` : ''}
+    <div class="sec">Etiketler</div>
+    ${[['title', tags.title], ['description', tags.description], ['canonical', tags.canonical], ['og:title', og.title], ['og:type', og.type], ['twitter:card', og.card], ['robots', tags.robots], ['lang', tags.lang], ['charset', tags.charset], ['theme-color', tags.themeColor], ['h1', st.h1[0] ?? ''], ['bağlantı', `${st.links} (dış: ${st.external})`]]
+      .filter(([, v]) => v)
+      .map(([k, v]) => `<button class="kv" data-copy="${esc(v)}" title="Kopyala"><span>${k}</span><span>${esc(v)}</span></button>`)
+      .join('')}`
+  box.querySelector<HTMLImageElement>('.og-img img')?.addEventListener('error', (e) => {
+    const holder = (e.target as HTMLElement).parentElement!
+    holder.classList.add('none')
+    holder.textContent = 'Paylaşım görseli yüklenemedi'
+  })
+  placePanel(infoPanel)
+}
+
+infoPanel.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-copy]')
+  if (!b) return
+  api.copy(b.dataset.copy!)
+  showToast('Kopyalandı', undefined, 1800)
+})
+
 // ---------- Bildirim ----------
 
 let toastTimer = 0
@@ -1679,6 +1876,8 @@ api.onCommand((cmd) => {
   if (cmd.type === 'picker') openPicker()
   if (cmd.type === 'design') openDesign()
   if (cmd.type === 'convert') openConvert()
+  if (cmd.type === 'storage') openStorage()
+  if (cmd.type === 'info') openInfo()
 })
 
 backBtn.onclick = () => api.back()
