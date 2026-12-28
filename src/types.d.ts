@@ -84,9 +84,10 @@ interface EnvGroupData {
 }
 
 // Ana süreçten arayüze gelen komutlar
-type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' }
+type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' } | { type: 'picker' } | { type: 'design' } | { type: 'convert' }
 
 type ToolName =
+  | 'inspect'
   | 'env'
   | 'clear-site'
   | 'device'
@@ -146,6 +147,10 @@ interface BrowserAPI {
   stopFind(): void
   onFindResult(cb: (active: number, matches: number) => void): void
   onState(cb: (state: UIState) => void): void
+  designSummary(): Promise<PageSummary | null>
+  capturePage(): Promise<{ image: string; rect: Rect } | null>
+  download(url: string): void
+  copy(text: string): void
   onCommand(cb: (cmd: UICommand) => void): void
   onToast(cb: (text: string, action?: { id: string; label: string }, duration?: number) => void): void
 }
@@ -178,4 +183,12 @@ interface UpdateInfo {
   version: string // çalışan sürüm
   status: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'downloaded' | 'error'
   latest: string
+}
+
+interface PageSummary {
+  url: string
+  host: string
+  colors: { hex: string; kinds: string[] }[]
+  fonts: { family: string; stack: string; weights: number[]; sizes: number[]; web: boolean }[]
+  images: { src: string; w: number; h: number; kind: string }[]
 }

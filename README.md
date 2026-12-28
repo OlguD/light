@@ -31,6 +31,7 @@
 - **Bookmarks and import** from Chrome, Brave, Edge and Arc (bookmarks and history)
 - **Command box** (⌘K) for addresses, search, open tabs, bookmarks and history
 - **Tab sleeping**, session restore, pinned tabs, split view, tabs on top or on the side
+- **Design tools**: inspect any element (font, colors, contrast grade, spacing; click to copy clean CSS, hold ⌥ to measure the distance to the selected element), a magnified color picker, the page's palette, fonts and images, and a converter for JWT, Base64, URL, timestamps and JSON
 - **Developer mode**: switch between Local / Test / Live of the same page, JSON viewer, device preview, clear site data, full-page screenshots
 
 Light is not as fingerprint-resistant as Tor Browser. For high-stakes anonymity, use Tor Browser.
@@ -53,6 +54,9 @@ Light is not as fingerprint-resistant as Tor Browser. For high-stakes anonymity,
 | ⌘\ | Split view |
 | ⌘⇧M | Phone preview |
 | ⌘⇧S / ⌥⇧⌘S | Screenshot / full-page screenshot |
+| ⌘⇧C | Inspect element (fonts, colors, CSS, distances) |
+| ⌥⌘C | Color picker |
+| ⌥⌘D | Converter (JWT, Base64, URL, timestamps, JSON) |
 | ⌥⌘1 / 2 / 3 | Switch environment |
 | ⌘⇧⌫ | Clear this site's data |
 | ⌘⇧L | Tabs on top / on the side |

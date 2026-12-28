@@ -2328,3 +2328,297 @@ body.tor #star,
   flex: 0 1 auto;
   max-width: 45%;
 }
+
+/* ---------- Tasarım araçları ---------- */
+
+.design-mark {
+  background: #b4489a;
+}
+
+.conv-mark {
+  background: #3d6fd6;
+}
+
+#design,
+#conv {
+  width: 420px;
+  padding-bottom: 10px;
+}
+
+#design-body {
+  max-height: min(560px, calc(100vh - 170px));
+  overflow-y: auto;
+}
+
+#design .sec .dim {
+  color: var(--text-3);
+}
+
+.sw-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 0 10px;
+}
+
+.swatch {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.swatch:hover,
+.font-row:hover,
+.img-tile:hover {
+  background: var(--hover);
+}
+
+.swatch i {
+  display: block;
+  height: 38px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.swatch b {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.swatch span {
+  color: var(--text-3);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.font-list {
+  padding: 0 8px;
+}
+
+.font-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.font-row > span:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.font-row b {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.font-row .dim {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.font-row .tag {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+.img-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 0 10px;
+}
+
+.img-tile {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 8px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.img-tile .thumb {
+  display: grid;
+  place-items: center;
+  height: 62px;
+  border-radius: 6px;
+  overflow: hidden;
+  /* Saydam görseller görünsün diye dama deseni */
+  background: conic-gradient(#3a3d46 25%, #2c2f37 0 50%, #3a3d46 0 75%, #2c2f37 0) 0 0 / 12px 12px;
+}
+
+.img-tile img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.img-tile.broken {
+  display: none;
+}
+
+#design .empty,
+#conv .empty {
+  padding: 4px 18px 8px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.conv-in {
+  padding: 10px 14px 6px;
+}
+
+#conv-q {
+  width: 100%;
+  height: 84px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  outline: none;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text);
+  font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace;
+  user-select: text;
+}
+
+#conv-q:focus {
+  border-color: var(--focus);
+}
+
+#conv-out {
+  max-height: min(420px, calc(100vh - 290px));
+  overflow-y: auto;
+  padding: 0 14px;
+}
+
+.conv-res {
+  margin-top: 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.conv-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 8px 0 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.conv-h button {
+  padding: 3px 8px;
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.conv-h button:hover {
+  background: var(--hover);
+}
+
+.conv-res pre {
+  margin: 0;
+  padding: 6px 12px 10px;
+  max-height: 220px;
+  overflow: auto;
+  color: var(--text);
+  font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+
+/* Renk damlalığı: keskin sayfa görüntüsünün üstünde, karartma yok */
+body.picking #scrim {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+#picker {
+  position: fixed;
+  z-index: 40;
+  cursor: crosshair;
+  overflow: hidden;
+}
+
+#picker-loupe,
+#picker-tag {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#picker.live #picker-loupe,
+#picker.live #picker-tag {
+  visibility: visible;
+}
+
+#picker-loupe {
+  width: 132px;
+  height: 132px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px #fff, 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+#picker-tag {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 150px;
+  margin-left: -9px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #16171c;
+  color: #f3f4f7;
+  font-size: 12px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+#picker-tag span:last-child {
+  display: none;
+}
+
+#picker-sw {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+
+#picker-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: #16171c;
+  color: #f3f4f7;
+  font-size: 12px;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+}

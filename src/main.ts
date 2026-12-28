@@ -1,6 +1,6 @@
 // Giriş noktası: oturumları, eklentileri, Kalkan'ı, menüyü ve pencereleri bağlar.
 
-import { app, dialog, ipcMain, IpcMainEvent, IpcMainInvokeEvent, screen, Session, shell } from 'electron'
+import { app, clipboard, dialog, ipcMain, IpcMainEvent, IpcMainInvokeEvent, screen, Session, shell } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { removeBookmark, searchBookmarks, toggleBookmark } from './bookmarks'
 import { findBrowsers, importFrom } from './importer'
@@ -22,6 +22,7 @@ import { enableKalkan, onBlockedChange, setKalkanEnabled, startKalkan, toggleKal
 import { setupExtensions } from './extensions'
 import { flushHistory, suggest } from './history'
 import { buildMenu } from './menu'
+import { pageSummary, toggleInspect } from './design'
 import { loadSession, saveSession, SavedWindow } from './restore'
 import { createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
 import { getSettings, Layout, saveSettings } from './settings'
@@ -139,6 +140,11 @@ function runTool(w: Win, name: ToolName, arg?: string | number) {
   switch (name) {
     case 'env': return w.switchEnv(Number(arg))
     case 'clear-site': return w.clearSite()
+    case 'inspect': {
+      const wc = w.activeContents
+      if (!wc || !/^(https?|file):/.test(wc.getURL())) return w.toast('İncele sadece web sayfalarında çalışır')
+      return toggleInspect(wc).catch(() => w.toast('Bu sayfa incelenemiyor'))
+    }
     case 'device': return w.setDevice(arg as DeviceMode)
     case 'split': return w.toggleSplit()
     case 'shot-visible': return w.screenshot(false)
@@ -232,6 +238,13 @@ ipcMain.handle('overlay:open', (e, sharp: boolean) => winOf(e)?.openOverlay(!!sh
 ipcMain.on('overlay:show', fromUI((w) => w.showOverlay()))
 ipcMain.on('overlay:close', fromUI((w) => w.closeOverlay()))
 ipcMain.on('tool', fromUI((w, name: ToolName, arg?: string | number) => runTool(w, name, arg)))
+ipcMain.handle('design:summary', (e) => {
+  const wc = winOf(e)?.activeContents
+  return wc && /^(https?|file):/.test(wc.getURL()) ? pageSummary(wc) : null
+})
+ipcMain.handle('design:capture', (e) => winOf(e)?.captureActive() ?? null)
+ipcMain.on('design:download', fromUI((w, url: string) => w.activeContents?.downloadURL(String(url))))
+ipcMain.on('clip:write', (_e, text: string) => clipboard.writeText(String(text)))
 ipcMain.on('toast:action', fromUI((w, id: string) => w.runToastAction(id)))
 ipcMain.handle('history:suggest', (e, text: string) => (winOf(e)?.incognito ? [] : suggest(text)))
 ipcMain.handle('env:get', () => getSettings().environments)

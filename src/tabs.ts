@@ -16,6 +16,7 @@ import { recordFreed } from './stats'
 import type { SavedTab, SavedWindow } from './restore'
 import { getSettings, Layout, matchEnv } from './settings'
 import { clearSiteData, decoratePage, faviconColor, fetchIcon, iconDataURL, fullPageScreenshot, hostColor, MOBILE_UA } from './tools'
+import { listenForCopies } from './design'
 import { hideTimezone } from './sessions'
 import { torState } from './tor'
 import { vpnState } from './vpn'
@@ -509,6 +510,15 @@ export class Win {
     return shots
   }
 
+  // Renk damlalığı için etkin sayfanın tam çözünürlüklü, kayıpsız görüntüsü
+  async captureActive(): Promise<{ image: string; rect: Rect } | null> {
+    const tab = this.active
+    if (!tab?.wc || !tab.view) return null
+    const image = await tab.wc.capturePage().catch(() => null)
+    if (!image || image.isEmpty()) return null
+    return { image: image.toDataURL(), rect: tab.view.getBounds() }
+  }
+
   showOverlay() {
     this.overlay = true
     this.relayout()
@@ -686,6 +696,7 @@ export class Win {
 
   private watch(tab: Tab, wc: WebContents) {
     decoratePage(wc)
+    listenForCopies(wc, (text) => this.toast(text))
     const update = () => this.sendState()
     wc.on('page-title-updated', (_e, title) => {
       if (!this.incognito) recordTitle(wc.getURL(), title)

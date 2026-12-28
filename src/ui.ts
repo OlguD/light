@@ -21,6 +21,9 @@ const torPanel = $('#torp')
 const pwPanel = $('#pw')
 const impPanel = $('#imp')
 const settingsPanel = $('#settings')
+const designPanel = $('#design')
+const convPanel = $('#conv')
+const pickerEl = $('#picker')
 
 body.classList.toggle('mac', api.platform === 'darwin')
 body.classList.toggle('incognito', api.incognito)
@@ -266,7 +269,9 @@ function hidePalette() {
 
 function hidePanels() {
   hidePalette()
-  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel]) p.hidden = true
+  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel, designPanel, convPanel, pickerEl]) p.hidden = true
+  body.classList.remove('picking')
+  pick = null
 }
 
 interface Item {
@@ -1267,6 +1272,9 @@ document.addEventListener('click', (e) => {
   if (b.dataset.open === 'vpn') openVpn()
   if (b.dataset.open === 'settings') openSettings()
   if (b.dataset.open === 'settings-dev') openSettings('dev')
+  if (b.dataset.open === 'picker') openPicker()
+  if (b.dataset.open === 'design') openDesign()
+  if (b.dataset.open === 'convert') openConvert()
 })
 
 $('#star').onclick = () => api.tool('bookmark')
@@ -1380,10 +1388,267 @@ $('#env-save').onclick = () => {
   setTimeout(() => (btn.textContent = 'Kaydet'), 1500)
 }
 
+
+// ---------- Tasarım: renk damlalığı ----------
+
+let pick: { ctx: CanvasRenderingContext2D; scale: number; rect: Rect } | null = null
+const loupe = $<HTMLCanvasElement>('#picker-loupe')
+const loupeCtx = loupe.getContext('2d')!
+
+async function openPicker() {
+  hidePanels()
+  // Görüntü sayfa gizlenmeden alınır; tam çözünürlük ve kayıpsız, renkler birebir çıksın
+  const shot = await api.capturePage()
+  if (!shot) return showToast('Bu sekmeden renk alınamıyor')
+  if (!(await openOverlay(true))) return
+  const run = overlayRun
+  const img = new Image()
+  img.src = shot.image
+  await img.decode().catch(() => {})
+  if (run !== overlayRun || !img.naturalWidth) return
+  const c = document.createElement('canvas')
+  c.width = img.naturalWidth
+  c.height = img.naturalHeight
+  const ctx = c.getContext('2d', { willReadFrequently: true })!
+  ctx.drawImage(img, 0, 0)
+  pick = { ctx, scale: img.naturalWidth / shot.rect.width, rect: shot.rect }
+  body.classList.add('picking')
+  place(pickerEl, shot.rect)
+  pickerEl.hidden = false
+  pickerEl.classList.remove('live')
+}
+
+function colorAt(e: MouseEvent) {
+  if (!pick) return null
+  const x = Math.floor((e.clientX - pick.rect.x) * pick.scale)
+  const y = Math.floor((e.clientY - pick.rect.y) * pick.scale)
+  const [r, g, b] = pick.ctx.getImageData(x, y, 1, 1).data
+  const hex = '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()
+  return { x, y, r, g, b, hex }
+}
+
+pickerEl.onmousemove = (e) => {
+  const c = colorAt(e)
+  if (!c || !pick) return
+  pickerEl.classList.add('live')
+  // 11 × 11 pikseli 12 kat büyüt; ortadaki seçilen piksel
+  loupeCtx.imageSmoothingEnabled = false
+  loupeCtx.fillStyle = '#000'
+  loupeCtx.fillRect(0, 0, 132, 132)
+  loupeCtx.drawImage(pick.ctx.canvas, c.x - 5, c.y - 5, 11, 11, 0, 0, 132, 132)
+  loupeCtx.strokeStyle = 'rgba(0,0,0,.18)'
+  loupeCtx.lineWidth = 1
+  for (let i = 1; i < 11; i++) {
+    loupeCtx.beginPath(); loupeCtx.moveTo(i * 12 + 0.5, 0); loupeCtx.lineTo(i * 12 + 0.5, 132); loupeCtx.stroke()
+    loupeCtx.beginPath(); loupeCtx.moveTo(0, i * 12 + 0.5); loupeCtx.lineTo(132, i * 12 + 0.5); loupeCtx.stroke()
+  }
+  const light = c.r * 0.299 + c.g * 0.587 + c.b * 0.114 > 150
+  loupeCtx.strokeStyle = light ? '#000' : '#fff'
+  loupeCtx.lineWidth = 2
+  loupeCtx.strokeRect(61, 61, 11, 11)
+  $('#picker-sw').style.background = c.hex
+  $('#picker-hex').textContent = c.hex
+  $('#picker-rgb').textContent = `rgb(${c.r}, ${c.g}, ${c.b})`
+  // Büyüteç imlecin sağ altında; kenara gelince öbür tarafa geçer
+  const lx = e.clientX - pick.rect.x, ly = e.clientY - pick.rect.y
+  const w = 150, h = 190
+  const left = lx + 18 + w > pick.rect.width ? lx - 18 - w : lx + 18
+  const top = ly + 18 + h > pick.rect.height ? ly - 18 - h : ly + 18
+  for (const el of [loupe, $('#picker-tag')]) el.style.left = left + 'px'
+  loupe.style.top = top + 'px'
+  $('#picker-tag').style.top = top + 140 + 'px'
+}
+
+pickerEl.onclick = (e) => {
+  const c = colorAt(e)
+  if (!c) return
+  api.copy(c.hex)
+  closeOverlay()
+  showToast(`${c.hex} kopyalandı · rgb(${c.r}, ${c.g}, ${c.b})`)
+}
+
+// ---------- Tasarım: renkler, yazı tipleri ve görseller ----------
+
+const KIND: Record<string, string> = { text: 'Metin', bg: 'Arka plan', border: 'Kenarlık', svg: 'İkon' }
+
+async function openDesign() {
+  hidePanels()
+  const data = await api.designSummary() // sayfa gizlenmeden önce okunur
+  if (!(await openOverlay())) return
+  const box = $('#design-body')
+  $('#design-host').textContent = data ? data.host || data.url : ''
+  if (!data) {
+    box.innerHTML = '<p class="empty">Bu sayfanın renkleri okunamadı. Palet sadece web sayfalarında çalışır.</p>'
+    placePanel(designPanel)
+    return
+  }
+  const colors = data.colors
+    .map((c) => `<button class="swatch" data-copy="${c.hex}" title="Kopyala"><i style="background:${c.hex}"></i><b>${c.hex}</b><span>${c.kinds.map((k) => KIND[k] ?? k).slice(0, 2).join(', ')}</span></button>`)
+    .join('')
+  const fonts = data.fonts
+    .map((f) => {
+      const sizes = f.sizes.length > 1 ? `${f.sizes[0]}–${f.sizes.at(-1)} px` : `${f.sizes[0]} px`
+      return `<button class="font-row" data-copy="${esc(f.stack)}" title="font-family değerini kopyala">
+        <span><b>${esc(f.family)}</b><span class="dim">${f.weights.join(', ')} · ${sizes}</span></span>
+        <span class="tag">${f.web ? 'Web fontu' : 'Sistem'}</span></button>`
+    })
+    .join('')
+  const images = data.images
+    .map((im) => `<button class="img-tile" data-src="${esc(im.src)}" title="İndir"><span class="thumb"><img src="${esc(im.src)}" loading="lazy" alt="" /></span><span>${im.kind === 'svg' ? 'SVG' : im.w && im.h ? `${im.w} × ${im.h}` : im.kind === 'icon' ? 'Simge' : 'Görsel'}</span></button>`)
+    .join('')
+  box.innerHTML = `
+    <div class="sec">Renkler <span class="dim">${data.colors.length}</span></div>
+    <div class="sw-grid">${colors || '<p class="empty">Renk bulunamadı.</p>'}</div>
+    <div class="sec">Yazı tipleri <span class="dim">${data.fonts.length}</span></div>
+    <div class="font-list">${fonts || '<p class="empty">Yazı bulunamadı.</p>'}</div>
+    <div class="sec">Görseller <span class="dim">${data.images.length}</span></div>
+    <div class="img-grid">${images || '<p class="empty">Görsel bulunamadı.</p>'}</div>`
+  box.querySelectorAll<HTMLImageElement>('.thumb img').forEach((img) => (img.onerror = () => img.closest('.img-tile')?.classList.add('broken')))
+  placePanel(designPanel)
+}
+
+designPanel.addEventListener('click', (e) => {
+  const t = e.target as HTMLElement
+  const copy = t.closest<HTMLElement>('[data-copy]')
+  if (copy) {
+    api.copy(copy.dataset.copy!)
+    showToast(`${copy.classList.contains('font-row') ? 'font-family' : copy.dataset.copy} kopyalandı`, undefined, 2500)
+  }
+  const img = t.closest<HTMLElement>('[data-src]')
+  if (img) {
+    api.download(img.dataset.src!)
+    showToast('Görsel İndirilenler’e kaydediliyor', undefined, 2500)
+  }
+})
+
+// ---------- Dönüştürücü ----------
+
+const convQ = $<HTMLTextAreaElement>('#conv-q')
+
+async function openConvert() {
+  hidePanels()
+  if (!(await openOverlay())) return
+  placePanel(convPanel)
+  renderConvert()
+  convQ.focus()
+  convQ.select()
+}
+
+function fromBase64(text: string): string | null {
+  try {
+    const norm = text.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '')
+    const pad = norm + '='.repeat((4 - (norm.length % 4)) % 4)
+    const bytes = Uint8Array.from(atob(pad), (c) => c.charCodeAt(0))
+    const out = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    return /[\u0000-\u0008\u000e-\u001f]/.test(out) ? null : out
+  } catch {
+    return null
+  }
+}
+
+const toBase64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+const pretty = (text: string) => {
+  try {
+    const v = JSON.parse(text)
+    return typeof v === 'object' && v ? JSON.stringify(v, null, 2) : null
+  } catch {
+    return null
+  }
+}
+
+function when(ms: number) {
+  const d = new Date(ms)
+  const diff = (ms - Date.now()) / 1000
+  const rtf = new Intl.RelativeTimeFormat('tr', { numeric: 'auto' })
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]]
+  const [unit, size] = units.find(([, s]) => Math.abs(diff) >= s) ?? ['second', 1]
+  return `${d.toLocaleString('tr-TR', { dateStyle: 'long', timeStyle: 'medium' })} (${rtf.format(Math.round(diff / size), unit)})\n${d.toISOString()}`
+}
+
+function convert(input: string): { title: string; value: string }[] {
+  const t = input.trim()
+  if (!t) return []
+  const out: { title: string; value: string }[] = []
+
+  // JWT: üç parça, ilk ikisi Base64 JSON
+  const parts = t.split('.')
+  if (parts.length === 3 && /^eyJ/.test(parts[0])) {
+    const head = fromBase64(parts[0]), body = fromBase64(parts[1])
+    if (head && body) {
+      out.push({ title: 'JWT başlığı', value: pretty(head) ?? head })
+      out.push({ title: 'JWT içeriği', value: pretty(body) ?? body })
+      try {
+        const claims = JSON.parse(body) as Record<string, unknown>
+        const times = (['iat', 'nbf', 'exp'] as const)
+          .filter((k) => typeof claims[k] === 'number')
+          .map((k) => `${{ iat: 'Oluşturulma', nbf: 'Geçerlilik başı', exp: 'Bitiş' }[k]}: ${when((claims[k] as number) * 1000).split('\n')[0]}`)
+        if (typeof claims.exp === 'number') times.push((claims.exp as number) * 1000 < Date.now() ? 'Durum: süresi dolmuş' : 'Durum: geçerli')
+        if (times.length) out.push({ title: 'Zamanlar', value: times.join('\n') })
+      } catch {}
+      return out
+    }
+  }
+
+  const json = pretty(t)
+  if (json) {
+    out.push({ title: 'JSON (düzenli)', value: json })
+    out.push({ title: 'JSON (tek satır)', value: JSON.stringify(JSON.parse(t)) })
+  }
+
+  if (/^\d{10}(\d{3})?$/.test(t)) out.push({ title: 'Tarih', value: when(t.length === 13 ? Number(t) : Number(t) * 1000) })
+  else if (/\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}/.test(t) && !Number.isNaN(Date.parse(t))) {
+    const ms = Date.parse(t)
+    out.push({ title: 'Unix zaman damgası', value: `${Math.floor(ms / 1000)} saniye\n${ms} milisaniye` })
+  }
+
+  if (/^https?:\/\//i.test(t)) {
+    try {
+      const u = new URL(t)
+      const params = [...u.searchParams].map(([k, v]) => `${k} = ${v}`)
+      out.push({ title: 'Adres parçaları', value: [`Sunucu: ${u.host}`, `Yol: ${decodeURIComponent(u.pathname)}`, ...(params.length ? ['', ...params] : []), ...(u.hash ? ['', `Çapa: ${u.hash}`] : [])].join('\n') })
+    } catch {}
+  }
+  if (/%[0-9a-f]{2}/i.test(t)) {
+    try {
+      out.push({ title: 'URL çözülmüş', value: decodeURIComponent(t.replace(/\+/g, ' ')) })
+    } catch {}
+  }
+
+  if (!json && t.length >= 8 && /^[A-Za-z0-9+/_-]+={0,2}$/.test(t) && !/^\d+$/.test(t)) {
+    const dec = fromBase64(t)
+    if (dec) out.push({ title: 'Base64 çözülmüş', value: pretty(dec) ?? dec })
+  }
+
+  out.push({ title: 'Base64 olarak', value: toBase64(t) })
+  out.push({ title: 'URL kodlu', value: encodeURIComponent(t) })
+  return out
+}
+
+function renderConvert() {
+  const results = convert(convQ.value)
+  const box = $('#conv-out')
+  if (!results.length) {
+    box.innerHTML = '<p class="empty">Yapıştırdığın şeyin türü kendiliğinden anlaşılır: token çözülür, zaman damgası tarihe çevrilir, JSON düzenlenir.</p>'
+    return
+  }
+  box.innerHTML = results
+    .map((r, i) => `<div class="conv-res"><div class="conv-h"><span>${esc(r.title)}</span><button data-i="${i}">Kopyala</button></div><pre>${esc(r.value)}</pre></div>`)
+    .join('')
+  box.querySelectorAll<HTMLButtonElement>('button[data-i]').forEach((b) => {
+    b.onclick = () => {
+      api.copy(results[Number(b.dataset.i)].value)
+      b.textContent = 'Kopyalandı'
+      setTimeout(() => (b.textContent = 'Kopyala'), 1200)
+    }
+  })
+}
+
+convQ.oninput = renderConvert
+
 // ---------- Bildirim ----------
 
 let toastTimer = 0
-api.onToast((text, action, duration = 4500) => {
+function showToast(text: string, action?: { id: string; label: string }, duration = 4500) {
   const toast = $('#toast')
   $('#toast-text').textContent = text
   const btn = $<HTMLButtonElement>('#toast-action')
@@ -1395,7 +1660,8 @@ api.onToast((text, action, duration = 4500) => {
   toast.hidden = false
   clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => (toast.hidden = true), duration)
-})
+}
+api.onToast(showToast)
 
 // ---------- Ana süreçten gelenler ----------
 
@@ -1410,6 +1676,9 @@ api.onCommand((cmd) => {
   if (cmd.type === 'tor') openTor()
   if (cmd.type === 'passwords') openPasswords()
   if (cmd.type === 'import') openImport()
+  if (cmd.type === 'picker') openPicker()
+  if (cmd.type === 'design') openDesign()
+  if (cmd.type === 'convert') openConvert()
 })
 
 backBtn.onclick = () => api.back()
