@@ -26,6 +26,7 @@ const convPanel = $('#conv')
 const pickerEl = $('#picker')
 const storePanel = $('#store')
 const infoPanel = $('#info')
+const dlPanel = $('#dl')
 
 body.classList.toggle('mac', api.platform === 'darwin')
 body.classList.toggle('incognito', api.incognito)
@@ -271,7 +272,7 @@ function hidePalette() {
 
 function hidePanels() {
   hidePalette()
-  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel, designPanel, convPanel, pickerEl, storePanel, infoPanel]) p.hidden = true
+  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel, designPanel, convPanel, pickerEl, storePanel, infoPanel, dlPanel]) p.hidden = true
   body.classList.remove('picking')
   pick = null
 }
@@ -1842,6 +1843,112 @@ infoPanel.addEventListener('click', (e) => {
   showToast('Kopyalandı', undefined, 1800)
 })
 
+
+// ---------- İndirilenler ----------
+
+let dlList: DownloadInfo[] = []
+
+const fmtSize = (b: number) => {
+  const n = (v: number, d = 1) => v.toLocaleString('tr-TR', { maximumFractionDigits: d })
+  if (b >= 1073741824) return n(b / 1073741824, 2) + ' GB'
+  if (b >= 1048576) return n(b / 1048576) + ' MB'
+  if (b >= 1024) return n(b / 1024, 0) + ' KB'
+  return b + ' B'
+}
+const fmtTime = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} sa ${Math.round((s % 3600) / 60)} dk` : s >= 60 ? `${Math.floor(s / 60)} dk ${Math.round(s % 60)} sn` : `${Math.max(1, Math.round(s))} sn`)
+
+const DL_ICONS: Record<string, string> = {
+  pause: '<svg viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9" /></svg>',
+  resume: '<svg viewBox="0 0 16 16"><path d="M5 3.2v9.6L12.5 8z" /></svg>',
+  retry: '<svg viewBox="0 0 16 16"><path d="M12.5 8A4.5 4.5 0 1 1 11 4.6M12.5 2.5v3h-3" /></svg>',
+  cancel: '<svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg>',
+  show: '<svg viewBox="0 0 16 16"><path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" /></svg>',
+}
+
+async function openDownloads(auto = false) {
+  // Kendiliğinden açılırken kullanıcının açtığı başka paneli kapatma
+  if (auto && body.classList.contains('overlay')) return
+  hidePanels()
+  dlList = await api.downloads()
+  if (!(await openOverlay())) return
+  renderDownloads()
+  anchorPanel(dlPanel, $('#dl-btn').hidden ? $('#tools-btn') : $('#dl-btn'))
+  dlPanel.hidden = false
+}
+
+function renderDownloads() {
+  const active = dlList.filter((d) => d.state === 'progress')
+  const speed = active.reduce((s, d) => s + d.speed, 0)
+  $('#dl-sub').textContent = active.length ? `${active.length} dosya iniyor · ${fmtSize(speed)}/sn` : dlList.length ? 'Şu an inen dosya yok' : ''
+  $<HTMLButtonElement>('#dl-clear').disabled = !dlList.some((d) => d.state === 'done' || d.state === 'failed' || d.state === 'canceled')
+  const list = $('#dl-list')
+  if (!dlList.length) {
+    list.innerHTML = '<p class="empty">Henüz bir şey indirmedin. Büyük dosyalar sekiz bağlantıyla parça parça iner; durdurup kaldığın yerden devam edebilirsin.</p>'
+    return
+  }
+  list.innerHTML = dlList
+    .map((d) => {
+      const ext = (d.name.match(/\.([a-z0-9]{1,4})$/i)?.[1] ?? '').toUpperCase() || 'DOSYA'
+      const pct = d.total ? Math.min(100, (d.received / d.total) * 100) : 0
+      let meta = ''
+      let acts = ''
+      if (d.state === 'progress') {
+        const left = d.speed && d.total ? ` · ${fmtTime((d.total - d.received) / d.speed)} kaldı` : ''
+        meta = `${fmtSize(d.received)}${d.total ? ' / ' + fmtSize(d.total) : ''} · ${fmtSize(d.speed)}/sn${d.connections > 1 ? ` · ${d.connections} bağlantı` : ''}${left}`
+        acts = `<button data-a="pause" title="Durdur">${DL_ICONS.pause}</button><button data-a="cancel" title="İptal">${DL_ICONS.cancel}</button>`
+      } else if (d.state === 'paused') {
+        meta = `Durduruldu · ${fmtSize(d.received)}${d.total ? ' / ' + fmtSize(d.total) : ''}`
+        acts = `<button data-a="resume" title="Devam et">${DL_ICONS.resume}</button><button data-a="cancel" title="İptal">${DL_ICONS.cancel}</button>`
+      } else if (d.state === 'done') {
+        meta = d.exists ? fmtSize(d.total || d.received) : 'Dosya taşınmış ya da silinmiş'
+        acts = `<button data-a="show" title="Klasörde göster">${DL_ICONS.show}</button><button data-a="remove" title="Listeden kaldır">${DL_ICONS.cancel}</button>`
+      } else if (d.state === 'failed') {
+        meta = `İndirilemedi${d.error ? ' · ' + d.error : ''}`
+        acts = `<button data-a="retry" title="Tekrar dene">${DL_ICONS.retry}</button><button data-a="remove" title="Listeden kaldır">${DL_ICONS.cancel}</button>`
+      } else {
+        meta = 'İptal edildi'
+        acts = `<button data-a="remove" title="Listeden kaldır">${DL_ICONS.cancel}</button>`
+      }
+      const bar = d.state === 'progress' || d.state === 'paused' ? `<div class="dl-bar"><i style="width:${pct.toFixed(1)}%"></i></div>` : ''
+      return `<div class="dl-row ${d.state}" data-id="${d.id}">
+        <span class="dl-ico">${esc(ext)}</span>
+        <div class="dl-main"><button class="dl-name" data-a="${d.state === 'done' && d.exists ? 'open' : ''}" title="${esc(d.url)}">${esc(d.name)}</button><div class="dl-meta">${esc(meta)}</div>${bar}</div>
+        <div class="dl-acts">${acts}</div>
+      </div>`
+    })
+    .join('')
+}
+
+$('#dl-list').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]')
+  const row = (e.target as HTMLElement).closest<HTMLElement>('.dl-row')
+  if (!b || !row || !b.dataset.a) return
+  api.downloadAction(Number(row.dataset.id), b.dataset.a as Parameters<typeof api.downloadAction>[1])
+})
+$('#dl-folder').onclick = () => api.openDownloadsFolder()
+$('#dl-clear').onclick = () => api.clearDownloads()
+$('#dl-btn').onclick = () => openDownloads()
+
+function updateDlButton() {
+  const btn = $('#dl-btn')
+  btn.hidden = !dlList.length
+  const active = dlList.filter((d) => d.state === 'progress')
+  const total = active.reduce((s, d) => s + d.total, 0)
+  const got = active.reduce((s, d) => s + d.received, 0)
+  btn.classList.toggle('busy', active.length > 0)
+  $('#dl-ring').style.strokeDasharray = `${total ? Math.max(2, (got / total) * 100) : 12} 100`
+}
+
+api.onDownloads((list) => {
+  dlList = list
+  updateDlButton()
+  if (!dlPanel.hidden) renderDownloads()
+})
+api.downloads().then((list) => {
+  dlList = list
+  updateDlButton()
+})
+
 // ---------- Bildirim ----------
 
 let toastTimer = 0
@@ -1878,6 +1985,7 @@ api.onCommand((cmd) => {
   if (cmd.type === 'convert') openConvert()
   if (cmd.type === 'storage') openStorage()
   if (cmd.type === 'info') openInfo()
+  if (cmd.type === 'downloads') openDownloads(cmd.auto)
 })
 
 backBtn.onclick = () => api.back()

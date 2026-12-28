@@ -28,6 +28,7 @@
 - **VPN** through Cloudflare WARP or your own SOCKS5/HTTP proxy; if the tunnel drops, pages don't load and the real IP doesn't leak
 - **Tor window**: Tor is downloaded on first use and verified with the Tor Browser Developers signing key; pick the exit country, get a new identity in one click
 - **Password manager**: vault encrypted with the system keychain; a password only goes to its own site and only when you pick it; CSV import/export
+- **Fast download manager**: large files download over 8 connections at once (a finished connection takes over half of the largest remaining part), pause and resume, survives restarts, keeps VPN/Tor/private settings; no third-party code
 - **Bookmarks and import** from Chrome, Brave, Edge and Arc (bookmarks and history)
 - **Command box** (⌘K) for addresses, search, open tabs, bookmarks and history
 - **Tab sleeping**, session restore, pinned tabs, split view, tabs on top or on the side
@@ -52,6 +53,7 @@ Light is not as fingerprint-resistant as Tor Browser. For high-stakes anonymity,
 | ⌘N / ⌘⇧N / ⌥⇧⌘N | New window / private window / Tor window |
 | ⌥⌘V | VPN |
 | ⌥⌘P | Passwords |
+| ⌥⌘L | Downloads |
 | ⌘\ | Split view |
 | ⌘⇧M | Phone preview |
 | ⌘⇧S / ⌥⇧⌘S | Screenshot / full-page screenshot |

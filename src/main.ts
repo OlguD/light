@@ -22,6 +22,7 @@ import { enableKalkan, onBlockedChange, setKalkanEnabled, startKalkan, toggleKal
 import { setupExtensions } from './extensions'
 import { flushHistory, suggest } from './history'
 import { buildMenu } from './menu'
+import { clearFinished, downloadAction, downloadList, handleWillDownload, openDownloadsFolder, setDefaultSession, startDownloads } from './downloads'
 import { pageInfo, pageSummary, readStore, StoreKind, toggleInspect, writeStore } from './design'
 import { loadSession, saveSession, SavedWindow } from './restore'
 import { createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
@@ -60,20 +61,16 @@ async function connectTor(win: Win) {
   } catch {}
 }
 
-// İnen dosya için haber ver (kayıt yerini sistemin penceresi sorar).
+// İndirmeler Light'ın kendi yöneticisinden geçer (src/downloads.ts); gizli pencereninkiler diske kaydedilmez.
 const watched = new WeakSet<Session>()
-function watchDownloads(ses: Session) {
+function watchDownloads(ses: Session, persist: boolean) {
   if (watched.has(ses)) return
   watched.add(ses)
-  ses.on('will-download', (_e, item, wc) => {
-    const win = windows.find((w) => wc && w.owns(wc.id))
-    item.once('done', (_e2, result) => {
-      const target = win && !win.window.isDestroyed() ? win : focused()
-      if (result === 'completed') {
-        const file = item.getSavePath()
-        target?.toast(`${item.getFilename()} indirildi`, { label: 'Göster', run: () => shell.showItemInFolder(file) }, 8000)
-      } else if (result === 'interrupted') target?.toast(`${item.getFilename()} indirilemedi`)
-    })
+  ses.on('will-download', (e, item, wc) => {
+    handleWillDownload(ses, e, item, persist)
+    // İlk indirmede panel kendiliğinden açılsın; sonra araç çubuğundaki düğmeden izlenir
+    const win = windows.find((w) => wc && w.owns(wc.id)) ?? focused()
+    win?.command({ type: 'downloads', auto: true })
   })
 }
 
@@ -89,7 +86,7 @@ function createWindow(opts: { incognito?: boolean; tor?: boolean; url?: string; 
   const tor = opts.tor ?? false
   const incognito = tor || (opts.incognito ?? false)
   const ses = tor ? createTorSession() : incognito ? createIncognitoSession() : normalSession()
-  watchDownloads(ses)
+  watchDownloads(ses, !incognito)
   if (incognito) enableKalkan(ses, true)
   if (incognito && !tor) registerVpnSession(ses)
   const win = new Win(ses, incognito, incognito ? null : hooks, incognito ? undefined : persist, visibleBounds(opts.saved?.bounds), tor)
@@ -256,6 +253,10 @@ ipcMain.handle('info:get', (e) => {
 })
 ipcMain.handle('design:capture', (e) => winOf(e)?.captureActive() ?? null)
 ipcMain.on('design:download', fromUI((w, url: string) => w.activeContents?.downloadURL(String(url))))
+ipcMain.handle('dl:list', () => downloadList())
+ipcMain.on('dl:action', (_e, id: number, action: Parameters<typeof downloadAction>[1]) => downloadAction(Number(id), action))
+ipcMain.on('dl:clear', () => clearFinished())
+ipcMain.on('dl:folder', () => openDownloadsFolder())
 ipcMain.on('clip:write', (_e, text: string) => clipboard.writeText(String(text)))
 ipcMain.on('toast:action', fromUI((w, id: string) => w.runToastAction(id)))
 ipcMain.handle('history:suggest', (e, text: string) => (winOf(e)?.incognito ? [] : suggest(text)))
@@ -463,6 +464,11 @@ function makeDefaultBrowser(w: Win) {
 
 app.whenReady().then(async () => {
   const ses = normalSession()
+  setDefaultSession(normalSession)
+  startDownloads(
+    () => windows.forEach((w) => !w.window.isDestroyed() && w.window.webContents.send('downloads', downloadList())),
+    (text, file) => focused()?.toast(text, file ? { label: 'Göster', run: () => shell.showItemInFolder(file) } : undefined, 8000),
+  )
   enableKalkan(ses)
   await registerVpnSession(ses)
   onTorChange(() =>

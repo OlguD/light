@@ -98,6 +98,7 @@ export function buildMenu(a: MenuActions) {
         { type: 'separator' },
         { label: 'VPN', accelerator: 'CmdOrCtrl+Alt+V', click: onWin((w) => w.command({ type: 'vpn' })) },
         { label: 'Şifreler', accelerator: 'CmdOrCtrl+Alt+P', click: onWin((w) => w.command({ type: 'passwords' })) },
+        { label: 'İndirilenler', accelerator: 'CmdOrCtrl+Alt+L', click: onWin((w) => w.command({ type: 'downloads' })) },
         { label: 'Başka Tarayıcıdan Aktar…', click: onWin((w) => w.command({ type: 'import' })) },
         { type: 'separator' },
         { label: 'Öğeyi İncele', accelerator: 'CmdOrCtrl+Shift+C', click: () => a.tool('inspect') },

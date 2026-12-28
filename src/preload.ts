@@ -41,6 +41,13 @@ const api: BrowserAPI = {
   readStore: (kind) => ipcRenderer.invoke('store:read', kind),
   writeStore: (kind, action, key, value) => ipcRenderer.invoke('store:write', kind, action, key, value),
   pageInfo: () => ipcRenderer.invoke('info:get'),
+  downloads: () => ipcRenderer.invoke('dl:list'),
+  downloadAction: (id, action) => ipcRenderer.send('dl:action', id, action),
+  clearDownloads: () => ipcRenderer.send('dl:clear'),
+  openDownloadsFolder: () => ipcRenderer.send('dl:folder'),
+  onDownloads: (cb) => {
+    ipcRenderer.on('downloads', (_e, list: DownloadInfo[]) => cb(list))
+  },
   tabMenu: (id) => ipcRenderer.send('tab:menu', id),
   find: (text, forward, findNext) => ipcRenderer.send('find', text, forward, findNext),
   stopFind: () => ipcRenderer.send('find:stop'),

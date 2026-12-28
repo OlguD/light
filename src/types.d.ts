@@ -84,7 +84,7 @@ interface EnvGroupData {
 }
 
 // Ana süreçten arayüze gelen komutlar
-type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' } | { type: 'picker' } | { type: 'design' } | { type: 'convert' } | { type: 'storage' } | { type: 'info' }
+type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' } | { type: 'picker' } | { type: 'design' } | { type: 'convert' } | { type: 'storage' } | { type: 'info' } | { type: 'downloads'; auto?: boolean }
 
 type ToolName =
   | 'inspect'
@@ -154,6 +154,11 @@ interface BrowserAPI {
   readStore(kind: 'cookies' | 'local' | 'session'): Promise<{ key: string; value: string; meta?: string }[] | null>
   writeStore(kind: 'cookies' | 'local' | 'session', action: 'set' | 'remove' | 'clear', key?: string, value?: string): Promise<void>
   pageInfo(): Promise<PageInfo | null>
+  downloads(): Promise<DownloadInfo[]>
+  downloadAction(id: number, action: 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove' | 'retry'): void
+  clearDownloads(): void
+  openDownloadsFolder(): void
+  onDownloads(cb: (list: DownloadInfo[]) => void): void
   onCommand(cb: (cmd: UICommand) => void): void
   onToast(cb: (text: string, action?: { id: string; label: string }, duration?: number) => void): void
 }
@@ -205,4 +210,17 @@ interface PageInfo {
   tech: { name: string; kind: string }[]
   speed: { ttfb: number; dom: number; load: number; requests: number; bytes: number } | null
   headers: Record<string, string>
+}
+
+interface DownloadInfo {
+  id: number
+  name: string
+  url: string
+  total: number
+  received: number
+  state: 'progress' | 'paused' | 'done' | 'failed' | 'canceled'
+  error: string
+  speed: number // bayt/sn
+  connections: number
+  exists: boolean
 }
