@@ -212,10 +212,18 @@ let overlayReady: Promise<void> = Promise.resolve()
 
 // false dönerse: beklerken panel kapatıldı ya da başka bir panel istendi, açma.
 // sharp: arka plan bulanık değil net kalsın (adres çubuğu listesi).
+let overlaySharp = false
+
 async function openOverlay(sharp = false): Promise<boolean> {
+  // Bulanık bir panelden net isteyen bir panele geçiliyorsa sayfayı yeniden göster, net görüntü al
+  if (sharp && !overlaySharp && body.classList.contains('overlay')) {
+    closeOverlay()
+    await new Promise((r) => setTimeout(r, 160))
+  }
   const run = ++overlayRun
   if (!body.classList.contains('overlay')) {
     body.classList.add('overlay')
+    overlaySharp = sharp
     overlayReady = api.openOverlay(sharp).then((shots) => drawSnapshots(shots, sharp))
   }
   await overlayReady
@@ -251,7 +259,7 @@ function closeOverlay() {
   if (!body.classList.contains('overlay')) return
   overlayRun++
   hidePanels()
-  body.classList.remove('overlay', 'omni-open')
+  body.classList.remove('overlay', 'omni-open', 'tool-open')
   api.closeOverlay()
   // Görüntü, gerçek sayfa geri gelene kadar kalır; yoksa arada boşluk yanıp söner
   const run = overlayRun
@@ -1285,12 +1293,19 @@ document.addEventListener('click', (e) => {
   if (b.dataset.open === 'vpn') openVpn()
   if (b.dataset.open === 'settings') openSettings()
   if (b.dataset.open === 'settings-dev') openSettings('dev')
-  if (b.dataset.open === 'picker') openPicker()
-  if (b.dataset.open === 'design') openDesign()
-  if (b.dataset.open === 'convert') openConvert()
-  if (b.dataset.open === 'storage') openStorage()
-  if (b.dataset.open === 'info') openInfo()
+  const tool = { picker: openPicker, design: openDesign, convert: openConvert, storage: () => openStorage(), info: openInfo }[b.dataset.open ?? '']
+  if (tool) openToolPanel(tool)
 })
+
+// Araç menüsünden açılan araçlar: önce menü ve bulanık arka plan kapanır, sayfa yeniden
+// görünür; araç sayfanın net görüntüsüyle açılır (damlalık o görüntüden renk okur).
+async function openToolPanel(open: () => unknown) {
+  if (body.classList.contains('overlay')) {
+    closeOverlay()
+    await new Promise((r) => setTimeout(r, 160))
+  }
+  open()
+}
 
 $('#star').onclick = () => api.tool('bookmark')
 
@@ -1489,7 +1504,8 @@ const KIND: Record<string, string> = { text: 'Metin', bg: 'Arka plan', border: '
 async function openDesign() {
   hidePanels()
   const data = await api.designSummary() // sayfa gizlenmeden önce okunur
-  if (!(await openOverlay())) return
+  if (!(await openOverlay(true))) return
+  body.classList.add('tool-open')
   const box = $('#design-body')
   $('#design-host').textContent = data ? data.host || data.url : ''
   if (!data) {
@@ -1542,7 +1558,8 @@ const convQ = $<HTMLTextAreaElement>('#conv-q')
 
 async function openConvert() {
   hidePanels()
-  if (!(await openOverlay())) return
+  if (!(await openOverlay(true))) return
+  body.classList.add('tool-open')
   placePanel(convPanel)
   renderConvert()
   convQ.focus()
@@ -1670,7 +1687,8 @@ let storeOpen = '' // düzenlenen kaydın anahtarı; '\u0000yeni' yeni kayıt
 
 async function openStorage(kind: StoreKind = storeKind) {
   hidePanels()
-  if (!(await openOverlay())) return
+  if (!(await openOverlay(true))) return
+  body.classList.add('tool-open')
   storeKind = kind
   $<HTMLInputElement>('#store-q').value = ''
   storeOpen = ''
@@ -1789,7 +1807,8 @@ $('#store-clear').onclick = async () => {
 async function openInfo() {
   hidePanels()
   const data = await api.pageInfo() // sayfa gizlenmeden önce okunur
-  if (!(await openOverlay())) return
+  if (!(await openOverlay(true))) return
+  body.classList.add('tool-open')
   const box = $('#info-body')
   $('#info-host').textContent = data?.host ?? ''
   if (!data) {

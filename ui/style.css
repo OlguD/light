@@ -873,6 +873,15 @@ body.omni-open #scrim {
   padding: 0 8px;
 }
 
+.tiles.three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* Araç panelleri: sayfa net kalır, hafif karartma */
+body.tool-open #scrim {
+  background: rgba(7, 8, 11, 0.12);
+}
+
 .tiles button {
   display: grid;
   justify-items: center;
