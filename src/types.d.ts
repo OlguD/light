@@ -111,6 +111,7 @@ type ToolName =
   | 'tor-retry'
   | 'bookmark'
   | 'print'
+  | 'customize'
   | 'default-browser'
   | 'update'
 

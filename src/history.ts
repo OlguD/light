@@ -78,7 +78,8 @@ export function recordIcon(url: string, icon: string) {
 }
 
 // Yeni sekme için: en çok girilen siteler (alan adı başına bir tane).
-export function topSites(limit = 8) {
+export function topSites(limit = 8, hidden: string[] = []) {
+  const skipped = new Set(hidden)
   const sites = new Map<string, { url: string; title: string; icon?: string; score: number; best: number }>()
   const now = Date.now()
   for (const e of all().values()) {
@@ -88,6 +89,7 @@ export function topSites(limit = 8) {
     } catch {
       continue
     }
+    if (skipped.has(origin)) continue
     const days = (now - e.last) / 86_400_000
     const score = e.visits * Math.max(0.2, 1 - days / 60) // eski ziyaretler daha az sayılır
     const site = sites.get(origin) ?? { url: origin + '/', title: '', score: 0, best: -1 }

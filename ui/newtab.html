@@ -182,43 +182,6 @@
         color: var(--text-2);
       }
 
-      /* Kalkan özeti: sayfanın dibinde tek satır */
-      footer {
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: 24px;
-        padding-bottom: 26px;
-        color: var(--text-2);
-        font-size: 13px;
-        line-height: 1.5;
-      }
-      html.incognito footer {
-        display: none;
-      }
-      #line1 {
-        color: var(--text);
-      }
-      #line1 b {
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-      }
-      #week {
-        display: flex;
-        align-items: flex-end;
-        gap: 4px;
-        height: 34px;
-      }
-      #week i {
-        width: 8px;
-        min-height: 3px;
-        border-radius: 2px;
-        background: rgba(255, 255, 255, 0.24);
-      }
-      #week i:last-child {
-        background: var(--text);
-      }
-
       kbd {
         display: inline-grid;
         place-items: center;
@@ -317,11 +280,15 @@
         #week { display: none; }
       }
     </style>
+    <link rel="stylesheet" href="newtab.css" />
   </head>
   <body>
     <main>
       <header class="normal">
-        <div id="time">--:--</div>
+        <div>
+          <p id="greet" hidden></p>
+          <div id="time">--:--</div>
+        </div>
         <div id="date"></div>
       </header>
 
@@ -345,13 +312,61 @@
 
       <nav id="sites" class="normal" aria-label="Sık girdiğin siteler"></nav>
     </main>
-    <footer aria-label="Kalkan">
-      <div>
-        <div id="line1"></div>
-        <div id="line2"></div>
-      </div>
-      <div id="week" title="Son 7 gün"></div>
+    <footer id="summary" class="normal">
+      <button id="open-report" aria-label="Kalkan raporunu aç"></button>
     </footer>
+
+    <button id="customize" class="normal"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.8 2.8 13.2 5.2 5.6 12.8l-3 .6.6-3z" /></svg>Özelleştir</button>
+
+    <!-- Özelleştirme paneli: değişiklik anında sayfada görünür ve kaydedilir -->
+    <aside id="drawer" role="dialog" aria-label="Yeni sekmeyi özelleştir" hidden>
+      <div class="drawer-head"><h2>Özelleştir</h2><button class="x" id="drawer-close" title="Kapat (Esc)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg></button></div>
+      <h3>Arka plan</h3>
+      <div id="backgrounds" role="radiogroup" aria-label="Arka plan">
+        <button role="radio" data-bg="gun"><i></i>Günün ışığı</button><button role="radio" data-bg="gece"><i></i>Gece</button><button role="radio" data-bg="orman"><i></i>Orman</button><button role="radio" data-bg="gul"><i></i>Gül</button><button role="radio" data-bg="kum"><i></i>Kum</button><button role="radio" data-bg="sade"><i></i>Sade</button>
+      </div>
+      <div class="photo-row"><button class="btn" id="photo">Fotoğraf seç</button></div>
+      <label class="line" id="dim-row">Karartma<input type="range" id="dim" min="0" max="85" /></label>
+      <h3>Üst bölüm</h3>
+      <label class="line">Adın<input type="text" id="name" maxlength="40" placeholder="Selamlama için" spellcheck="false" autocomplete="off" /></label>
+      <label class="line">Saat ve tarih<input type="checkbox" role="switch" data-pref="clock" /></label>
+      <h3>Kısayollar</h3>
+      <div class="seg" id="sites-seg" role="radiogroup" aria-label="Kısayollar"><button role="radio" data-sites="auto">En sık girilen</button><button role="radio" data-sites="own">Kendi seçtiklerim</button><button role="radio" data-sites="off">Gizli</button></div>
+      <p class="help" id="sites-help"></p>
+      <div id="own">
+        <ul id="own-list"></ul>
+        <form id="own-form"><input type="text" id="own-url" placeholder="Adres" aria-label="Adres" spellcheck="false" autocomplete="off" /><input type="text" id="own-title" placeholder="Ad" aria-label="Ad" maxlength="60" autocomplete="off" /><button class="btn">Ekle</button></form>
+        <p class="help" id="own-error" role="alert"></p>
+      </div>
+      <h3>Alt bölüm</h3>
+      <label class="line">Kalkan istatistikleri<input type="checkbox" role="switch" data-pref="stats" /></label>
+    </aside>
+
+    <!-- Kalkan raporu -->
+    <div id="report" hidden>
+      <div class="report-in">
+        <button class="back" id="report-back"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 3.8 5.6 8l4.2 4.2" /></svg>Yeni sekme</button>
+        <div class="report-head">
+          <div><h1>Kalkan raporu</h1><p id="report-range"></p></div>
+          <div class="seg" id="period" role="radiogroup" aria-label="Dönem"><button role="radio" data-days="7">7 gün</button><button role="radio" data-days="30">30 gün</button><button role="radio" data-days="0">Tümü</button></div>
+        </div>
+        <div id="kpis" role="tablist" aria-label="Grafikte gösterilen ölçü"></div>
+        <figure id="chart"><div id="plot"></div><div id="tip" hidden></div></figure>
+        <details id="table"><summary>Tablo olarak göster</summary><div></div></details>
+        <div class="lists">
+          <section><h2>En çok hızlanan siteler</h2><p>Bu sitelerde engellenen istek, tüm zamanlar</p><ol id="top-sites"></ol></section>
+          <section><h2>En çok engellenen adresler</h2><p>Reklam ve izleyici sunucuları, tüm zamanlar</p><ol id="top-hosts"></ol></section>
+          <section><h2>Engellenen içerik türleri</h2><p>Tüm zamanlar</p><ol id="top-types"></ol></section>
+          <section><h2>Uyuyan sekmeler</h2><p>Bellekten çıkarılan sekmeler, tüm zamanlar</p><div id="sleep-stats"></div></section>
+        </div>
+        <div class="method">
+          <div><h2>Nasıl hesaplanıyor?</h2><p>Engellenen istekler, hızlanan sayfalar ve boşalan bellek sayılır. Engellenen bir dosya hiç indirilmediği için boyutu bilinemez; tasarruf edilen veri, dosya türünün ortalama boyutuyla, kazanılan süre de istek başına 50 milisaniyeyle tahmin edilir. Gizli ve Tor pencerelerinden sadece sayılar eklenir, adresler kaydedilmez.</p></div>
+          <button class="btn" id="reset">İstatistikleri sıfırla</button>
+        </div>
+      </div>
+    </div>
     <script src="newtab.js"></script>
+    <script src="newtab-custom.js"></script>
+    <script src="newtab-report.js"></script>
   </body>
 </html>

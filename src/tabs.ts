@@ -8,11 +8,11 @@ import {
 } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { kalkanState } from './adblock'
 import { errorPageCode } from './errorpage'
-import { recordIcon, recordTitle, recordVisit, topSites } from './history'
-import { recordFreed, summary } from './stats'
+import { recordIcon, recordTitle, recordVisit } from './history'
+import { NEW_TAB, newTabData } from './newtab'
+import { recordFreed } from './stats'
 import type { SavedTab, SavedWindow } from './restore'
 import { getSettings, Layout, matchEnv } from './settings'
 import { clearSiteData, decoratePage, faviconColor, fetchIcon, iconDataURL, fullPageScreenshot, hostColor, MOBILE_UA } from './tools'
@@ -22,7 +22,6 @@ import { vpnState } from './vpn'
 import { isBookmarked } from './bookmarks'
 import { updateState } from './updater'
 
-const NEW_TAB = pathToFileURL(path.join(__dirname, '..', 'ui', 'newtab.html')).href
 const SEARCH = 'https://www.google.com/search?q='
 const isNewTab = (url: string) => url === '' || url.startsWith(NEW_TAB)
 const isMac = process.platform === 'darwin'
@@ -650,10 +649,18 @@ export class Win {
   }
 
   private sendStats(wc: WebContents) {
-    const data = JSON.stringify({ ...summary(), kalkan: getSettings().kalkan.enabled, sites: topSites(8) })
-    wc.executeJavaScriptInIsolatedWorld(1003, [
-      { code: `document.documentElement.dataset.stats = ${JSON.stringify(data)}; document.dispatchEvent(new Event('light-stats'))` },
-    ]).catch(() => {})
+    wc.send('newtab:data', newTabData())
+  }
+
+  // Tercihler değişince açık bütün yeni sekme sayfaları güncellenir.
+  refreshNewTabs(except?: number) {
+    if (this.incognito) return
+    for (const t of this.tabs) if (t.wc && t.wc.id !== except && isNewTab(t.wc.getURL())) this.sendStats(t.wc)
+  }
+
+  // Yeni sekme sayfasını özelleştirme paneli açık olarak getirir.
+  customizeNewTab() {
+    this.createTab(this.newTabURL + '#ozellestir')
   }
 
   // Tor penceresinde yeni sekme sayfası bağlanma durumunu gösterir.
@@ -744,9 +751,7 @@ export class Win {
         .catch(() => '')
       if (icon && !wc.isDestroyed()) setFavicon(icon)
     })
-    // Yeni sekme sayfasına istatistikleri ver (sayfa ayrı dünyada çalışan bu kodla DOM üzerinden alır).
     wc.on('did-finish-load', () => {
-      if (!this.incognito && wc.getURL().startsWith(NEW_TAB)) this.sendStats(wc)
       if (this.tor && wc.getURL().startsWith(NEW_TAB)) this.pushTor()
     })
 

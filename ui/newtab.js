@@ -1,5 +1,6 @@
-// Yeni sekme sayfası: saat, sık girdiğin siteler ve Kalkan'ın haftalık özeti.
-// Veriyi tarayıcı yükleme bittiğinde <html data-stats> içine koyar ve "light-stats" olayını yollar.
+// Yeni sekme sayfası: saat, arama, kısayollar ve Kalkan özeti.
+// Veri ve tercihler window.light köprüsünden gelir (src/newtab-preload.ts); gizli pencerede köprü yoktur.
+// Özelleştirme paneli newtab-custom.js, rapor newtab-report.js içinde.
 
 if (location.search.includes('incognito')) document.documentElement.classList.add('incognito')
 if (location.search.includes('tor')) document.documentElement.classList.add('tor')
@@ -7,12 +8,15 @@ if (!navigator.platform.startsWith('Mac')) document.getElementById('mod').textCo
 
 const $ = (id) => document.getElementById(id)
 const nf = new Intl.NumberFormat('tr-TR')
+let data = null // { prefs, photo, sites, stats, kalkan }
 
 function tick() {
   const now = new Date()
   $('time').textContent = now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
   $('date').textContent = now.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })
-  sky(now.getHours() + now.getMinutes() / 60)
+  const h = now.getHours()
+  $('greet').textContent = data?.prefs.name ? `${h < 5 ? 'İyi geceler' : h < 12 ? 'Günaydın' : h < 18 ? 'İyi günler' : 'İyi akşamlar'}, ${data.prefs.name}` : ''
+  if (!data || data.prefs.background === 'gun') sky(h + now.getMinutes() / 60)
 }
 
 // Saate göre ışığın rengi ve yeri. Renkler saatler arasında yumuşakça karışır.
@@ -63,81 +67,137 @@ function siteName(url) {
   return parts.at(-1)
 }
 
-function renderSites(sites) {
+// Hızlı ve kısa süre yazımı: 6400 → "6,4 sn", 754000 → "12 dk 34 sn"
+function duration(ms) {
+  const sec = ms / 1000
+  if (sec < 60) return `${nf.format(Math.round(sec * 10) / 10)} sn`
+  const m = Math.floor(sec / 60)
+  if (m < 60) return `${m} dk ${Math.floor(sec % 60)} sn`
+  return `${nf.format(Math.floor(m / 60))} sa ${m % 60} dk`
+}
+
+const MS_PER_REQUEST = 50
+const METRICS = [
+  { key: 'n', name: 'Engellenen istek', of: (d) => d.n, show: (v) => nf.format(v) },
+  { key: 'b', name: 'Tasarruf edilen veri', of: (d) => d.b, show: (v) => bytes(v), guess: true },
+  { key: 't', name: 'Kazanılan süre', of: (d) => d.n * MS_PER_REQUEST, show: (v) => duration(v), guess: true },
+  { key: 'p', name: 'Hızlanan sayfa', of: (d) => d.p, show: (v) => nf.format(v) },
+]
+const total = (days, m) => days.reduce((sum, d) => sum + m.of(d), 0)
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag)
+  if (cls) e.className = cls
+  if (text !== undefined) e.textContent = text
+  return e
+}
+
+function badgeFor(s) {
+  const host = new URL(s.url).host.replace(/^www\./, '')
+  const badge = el('div', 'badge')
+  badge.style.setProperty('--hue', hue(host))
+  const letter = () => {
+    badge.className = 'badge letter'
+    badge.textContent = (s.own && s.title ? s.title : host)[0].toLocaleUpperCase('tr')
+  }
+  if (!s.icon) letter()
+  else {
+    const img = el('img')
+    img.src = s.icon
+    img.alt = ''
+    img.onerror = letter
+    badge.append(img)
+  }
+  return badge
+}
+
+// Kendi kısayolları: aynı sitenin ikonu geçmişte varsa kullanılır.
+function shownSites() {
+  const { sites, own } = data.prefs
+  if (sites === 'off') return []
+  if (sites === 'auto') return data.sites
+  const icons = new Map(data.sites.map((s) => [new URL(s.url).origin, s.icon]))
+  return own.map((s) => ({ ...s, own: true, icon: icons.get(new URL(s.url).origin) ?? null }))
+}
+
+function renderSites() {
   const box = $('sites')
-  if (!sites.length) {
-    box.innerHTML = '<div class="no-sites">Sık girdiğin siteler gezdikçe burada belirecek.</div>'
+  const list = shownSites()
+  box.hidden = data.prefs.sites === 'off'
+  if (!list.length) {
+    box.replaceChildren(el('div', 'no-sites', data.prefs.sites === 'own' ? 'Henüz kısayol eklemedin. Özelleştir panelinden ekleyebilirsin.' : 'Sık girdiğin siteler gezdikçe burada belirecek.'))
     return
   }
   box.replaceChildren(
-    ...sites.map((s) => {
-      const host = new URL(s.url).host
-      const a = document.createElement('a')
-      a.className = 'site'
+    ...list.map((s) => {
+      const a = el('a', 'site')
       a.href = s.url
-      a.title = s.title ? `${s.title}\n${host}` : host
-      const badge = document.createElement('div')
-      badge.className = 'badge'
-      badge.style.setProperty('--hue', hue(host))
-      if (s.icon) {
-        const img = document.createElement('img')
-        img.src = s.icon
-        img.alt = ''
-        img.onerror = () => {
-          badge.className = 'badge letter'
-          badge.textContent = host.replace(/^www\./, '')[0].toUpperCase()
-        }
-        badge.append(img)
-      } else {
-        badge.className = 'badge letter'
-        badge.textContent = host.replace(/^www\./, '')[0].toUpperCase()
-      }
-      const label = document.createElement('span')
-      label.textContent = siteName(s.url)
-      a.append(badge, label)
-      return a
+      a.title = s.title ? `${s.title}\n${new URL(s.url).host}` : new URL(s.url).host
+      a.append(badgeFor(s), el('span', '', s.own && s.title ? s.title : siteName(s.url)))
+      const wrap = el('div', 'site-wrap')
+      const x = el('button', 'site-x', '×')
+      x.title = 'Kısayolu kaldır'
+      x.setAttribute('aria-label', `${a.lastChild.textContent} kısayolunu kaldır`)
+      x.onclick = () =>
+        s.own
+          ? savePrefs({ own: data.prefs.own.filter((o) => o.url !== s.url) })
+          : savePrefs({ hidden: [...data.prefs.hidden, new URL(s.url).origin] })
+      wrap.append(a, x)
+      return wrap
     }),
   )
 }
 
-function renderShield(s) {
-  const week = s.days.slice(-7)
-  const total = week.reduce((sum, d) => sum + d.count, 0)
-
-  $('line1').innerHTML = total
-    ? `Bu hafta <b>${nf.format(total)}</b> reklam ve izleyici engellendi`
-    : s.kalkan === false
-      ? 'Kalkan kapalı, reklamlar ve izleyiciler engellenmiyor'
-      : 'Kalkan açık, reklamlar ve izleyiciler engelleniyor'
-
-  const parts = []
-  if (s.bytesSaved) parts.push(`yaklaşık ${bytes(s.bytesSaved)} veri indirilmedi`)
-  if (s.memoryFreed) parts.push(`uyuyan sekmeler ${bytes(s.memoryFreed)} bellek boşalttı`)
-  const text = parts.join(', ')
-  $('line2').textContent = text ? text[0].toUpperCase() + text.slice(1) : ''
-
-  $('week').style.display = total ? '' : 'none'
-  const max = Math.max(1, ...week.map((d) => d.count))
-  $('week').replaceChildren(
-    ...week.map((d) => {
-      const bar = document.createElement('i')
-      bar.style.height = Math.round((d.count / max) * 100) + '%'
-      bar.title = `${new Date(d.day + 'T12:00').toLocaleDateString('tr-TR', { weekday: 'long' })}: ${nf.format(d.count)}`
-      return bar
+// Alttaki özet: son 7 günün dört rakamı; tıklayınca rapor açılır.
+function renderSummary() {
+  $('summary').hidden = !data.prefs.stats
+  const week = data.stats.days.slice(-7)
+  const box = $('open-report')
+  if (!total(week, METRICS[0])) {
+    box.className = 'quiet'
+    box.replaceChildren(el('span', '', data.kalkan ? 'Kalkan açık. Engellenen reklam ve izleyiciler burada görünecek.' : 'Kalkan kapalı, reklamlar ve izleyiciler engellenmiyor.'), el('span', 'more', 'Rapor'))
+    return
+  }
+  box.className = ''
+  box.replaceChildren(
+    ...METRICS.map((m) => {
+      const f = el('span', 'fig')
+      f.append(el('b', '', (m.guess ? '≈ ' : '') + m.show(total(week, m))), el('span', '', m.name))
+      return f
     }),
+    el('span', 'more', 'Son 7 gün'),
   )
 }
 
-function render() {
-  const raw = document.documentElement.dataset.stats
-  if (!raw) return
-  const s = JSON.parse(raw)
-  renderSites(s.sites ?? [])
-  renderShield(s)
+function applyLook() {
+  const p = data.prefs
+  const root = document.documentElement
+  root.dataset.bg = p.background === 'foto' && !data.photo ? 'gun' : p.background
+  root.style.setProperty('--photo', data.photo ? `url("${data.photo}")` : 'none')
+  root.style.setProperty('--dim', p.dim + '%')
+  if (p.background !== 'gun') {
+    root.style.removeProperty('--sky')
+    root.style.removeProperty('--sun-x')
+  }
+  $('time').hidden = $('date').hidden = !p.clock
+  $('greet').hidden = !p.name
+  $('greet').className = p.clock ? '' : 'big'
+  tick()
+}
+
+function setData(next) {
+  if (!next) return
+  data = next
+  applyLook()
+  renderSites()
+  renderSummary()
+  document.dispatchEvent(new Event('light-data'))
   document.documentElement.classList.add('ready')
 }
 
-document.addEventListener('light-stats', render)
+async function savePrefs(patch) {
+  setData(await window.light.save(patch))
+}
 
 // Tor penceresi: bağlanma durumu
 const names = new Intl.DisplayNames(['tr'], { type: 'region' })
@@ -164,6 +224,9 @@ document.addEventListener('light-tor', () => {
             ? `Bağlanamadı: ${t.error}`
             : 'Tor başlatılıyor'
 })
-render()
 tick()
+if (window.light) {
+  light.onData(setData)
+  light.load().then(setData)
+}
 setInterval(tick, 1000)

@@ -91,7 +91,8 @@ export function onBlockedChange(cb: (wcId: number) => void) {
   changed = cb
 }
 
-export function enableKalkan(ses: Session) {
+// priv: gizli / Tor oturumu; istatistiğe adres yazılmaz
+export function enableKalkan(ses: Session, priv = false) {
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
     const id = details.webContentsId
     if (details.resourceType === 'mainFrame' && id !== undefined) {
@@ -101,7 +102,8 @@ export function enableKalkan(ses: Session) {
     if (!activeFor(id)) return callback({})
     blocker!.onBeforeRequest(details, (response) => {
       if (response.cancel || response.redirectURL) {
-        recordBlocked(details.resourceType, details.url)
+        const page = id === undefined ? undefined : webContents.fromId(id)
+        recordBlocked(details.resourceType, details.url, priv || !page ? '' : hostOf(page.getURL()), id !== undefined && !counts.get(id))
         if (id !== undefined) {
           counts.set(id, (counts.get(id) ?? 0) + 1)
           changed(id)

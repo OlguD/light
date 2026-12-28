@@ -25,7 +25,8 @@ import { buildMenu } from './menu'
 import { loadSession, saveSession, SavedWindow } from './restore'
 import { createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
 import { getSettings, Layout, saveSettings } from './settings'
-import { flushStats } from './stats'
+import { flushStats, resetStats } from './stats'
+import { NEW_TAB, newTabData, saveNewTabPrefs, setPhoto } from './newtab'
 import { resetDefaultBrowserCache, TabHooks, Win } from './tabs'
 import { checkForUpdates, onUpdateChange, startUpdates } from './updater'
 import { newIdentity, onTorChange, setExitCountry, startTor, stopTor } from './tor'
@@ -88,7 +89,7 @@ function createWindow(opts: { incognito?: boolean; tor?: boolean; url?: string; 
   const incognito = tor || (opts.incognito ?? false)
   const ses = tor ? createTorSession() : incognito ? createIncognitoSession() : normalSession()
   watchDownloads(ses)
-  if (incognito) enableKalkan(ses)
+  if (incognito) enableKalkan(ses, true)
   if (incognito && !tor) registerVpnSession(ses)
   const win = new Win(ses, incognito, incognito ? null : hooks, incognito ? undefined : persist, visibleBounds(opts.saved?.bounds), tor)
   if (tor) connectTor(win)
@@ -185,6 +186,7 @@ function runTool(w: Win, name: ToolName, arg?: string | number) {
       w.toast(added ? 'Yer imlerine eklendi' : 'Yer iminden çıkarıldı')
       return windows.forEach((x) => x.sendState())
     }
+    case 'customize': return (w.incognito ? normalWindows().at(-1) ?? openSaved() : w).customizeNewTab()
     case 'print':
       return w.activeContents?.print()
     case 'default-browser':
@@ -233,6 +235,53 @@ ipcMain.on('tool', fromUI((w, name: ToolName, arg?: string | number) => runTool(
 ipcMain.on('toast:action', fromUI((w, id: string) => w.runToastAction(id)))
 ipcMain.handle('history:suggest', (e, text: string) => (winOf(e)?.incognito ? [] : suggest(text)))
 ipcMain.handle('env:get', () => getSettings().environments)
+
+// ---------- Yeni sekme sayfası ----------
+// Sadece normal penceredeki yeni sekme sayfası sorabilir; web siteleri bu kanala erişemez.
+const newTabWindow = (e: IpcMainInvokeEvent) => {
+  const w = pageWindow(e)
+  const page = e.senderFrame?.url.split(/[?#]/)[0]
+  return w && !w.incognito && page === NEW_TAB ? w : null
+}
+const refreshNewTabs = (except?: number) => windows.forEach((w) => w.refreshNewTabs(except))
+
+ipcMain.handle('newtab:load', (e) => (newTabWindow(e) ? newTabData() : null))
+ipcMain.handle('newtab:save', (e, prefs) => {
+  if (!newTabWindow(e) || !prefs || typeof prefs !== 'object') return null
+  saveNewTabPrefs(prefs)
+  refreshNewTabs(e.sender.id)
+  return newTabData()
+})
+ipcMain.handle('newtab:photo', async (e) => {
+  const w = newTabWindow(e)
+  if (!w) return null
+  const r = await dialog.showOpenDialog(w.window, { title: 'Arka plan fotoğrafı', filters: [{ name: 'Fotoğraf', extensions: ['jpg', 'jpeg', 'png', 'heic', 'webp', 'avif'] }], properties: ['openFile'] })
+  if (r.canceled || !r.filePaths[0]) return null
+  try {
+    if (!setPhoto(r.filePaths[0])) throw new Error('biçim')
+  } catch {
+    w.toast('Bu fotoğraf açılamadı. JPG ya da PNG dene.')
+    return null
+  }
+  refreshNewTabs(e.sender.id)
+  return newTabData()
+})
+ipcMain.handle('newtab:reset-stats', async (e) => {
+  const w = newTabWindow(e)
+  if (!w) return null
+  const r = await dialog.showMessageBox(w.window, {
+    type: 'warning',
+    buttons: ['Vazgeç', 'Sıfırla'],
+    defaultId: 0,
+    cancelId: 0,
+    message: 'İstatistikler sıfırlansın mı?',
+    detail: 'Bütün sayılar ve listeler silinir. Bu geri alınamaz.',
+  })
+  if (r.response !== 1) return null
+  resetStats()
+  refreshNewTabs(e.sender.id)
+  return newTabData()
+})
 
 // ---------- Yer imleri ----------
 ipcMain.handle('bookmarks:search', (e, text: string) => (winOf(e)?.tor ? [] : searchBookmarks(text)))

@@ -12,7 +12,19 @@ export interface EnvGroup {
   urls: { label: string; url: string }[] // ör. Yerel → http://localhost:3000
 }
 
+export interface NewTabPrefs {
+  background: string // gun (saate göre) | gece | orman | gul | kum | sade | foto
+  dim: number // fotoğrafın karartması, yüzde
+  name: string // selamlama için; boşsa selamlama yok
+  clock: boolean
+  stats: boolean
+  sites: 'auto' | 'own' | 'off'
+  own: { url: string; title: string }[] // kendi seçtiği kısayollar
+  hidden: string[] // otomatik listeden çıkarılan siteler (origin)
+}
+
 export interface Settings {
+  newTab: NewTabPrefs
   layout: Layout
   environments: EnvGroup[]
   kalkan: { enabled: boolean; allow: string[] } // reklam/izleyici engelleyici
@@ -22,6 +34,7 @@ export interface Settings {
 }
 
 const DEFAULTS: Settings = {
+  newTab: { background: 'gun', dim: 45, name: '', clock: true, stats: true, sites: 'auto', own: [], hidden: [] },
   layout: 'top',
   environments: [],
   kalkan: { enabled: true, allow: [] },
@@ -37,7 +50,8 @@ let cache: Settings | null = null
 export function getSettings(): Settings {
   if (cache) return cache
   try {
-    cache = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(file(), 'utf8')) }
+    const saved = JSON.parse(fs.readFileSync(file(), 'utf8'))
+    cache = { ...DEFAULTS, ...saved, newTab: { ...DEFAULTS.newTab, ...saved.newTab } }
   } catch {
     cache = { ...DEFAULTS }
   }

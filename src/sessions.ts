@@ -76,6 +76,7 @@ export function normalSession(): Session {
   if (!normal) {
     normal = session.defaultSession
     setup(normal)
+    normal.registerPreloadScript({ type: 'frame', id: 'light-yeni-sekme', filePath: path.join(__dirname, 'newtab-preload.js') })
   }
   return normal
 }
