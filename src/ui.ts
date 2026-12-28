@@ -478,6 +478,18 @@ function renderTools() {
   if (!state) return
   const tab = activeTab()
   const web = !!tab?.url && /^https?:/.test(tab.url)
+  const letter = esc((web ? hostOf(tab!.url).replace(/^www\./, '') : 'L').charAt(0).toLocaleUpperCase('tr'))
+  const icon = tab?.favicon ? `<img src="${esc(tab.favicon)}" data-letter="${letter}" alt="" />` : `<b>${letter}</b>`
+  if ($('#here-icon').dataset.html !== icon) $('#here-icon').innerHTML = $('#here-icon').dataset.html = icon
+  $('#here-host').textContent = web ? hostOf(tab!.url) : tab?.title || 'Yeni sekme'
+  $('#here-safe').textContent = !web ? 'Light sayfası' : tab!.url.startsWith('https:') ? 'Bağlantı şifreli' : 'Bağlantı şifreli değil'
+  const k = state.kalkan
+  const guard = k.enabled && !k.allowed
+  $('#quick-kalkan').classList.toggle('on', guard)
+  $('#quick-kalkan span').textContent = !k.enabled ? 'Kapalı' : k.allowed ? 'Bu sitede kapalı' : k.blocked ? `${k.blocked} engellendi` : 'Açık'
+  $('#quick-vpn').hidden = !!state.tor
+  $('#quick-vpn').classList.toggle('on', state.vpn.status === 'on')
+  $('#quick-vpn span').textContent = { on: countryName(state.vpn.country) || 'Bağlı', connecting: 'Bağlanıyor', error: 'Bağlanamadı', off: 'Kapalı' }[state.vpn.status]
   $('#clear-host').textContent = web ? hostOf(tab!.url) : ''
   tools.querySelector<HTMLButtonElement>('[data-tool="clear-site"]')!.disabled = !web
   const live = dlList.filter((d) => d.state === 'progress')
@@ -513,13 +525,16 @@ const paneTabs = Array.from(settingsPanel.querySelectorAll<HTMLButtonElement>("[
 async function openSettings(pane?: Pane) {
   hidePanels()
   if (!(await openOverlay())) return
-  if (pane) showPane(pane)
+  showPane(pane ?? ((settingsPanel.dataset.at as Pane) || 'general'))
   renderSettings()
   settingsPanel.hidden = false
   paneTabs.find((b) => b.classList.contains('on'))!.focus()
 }
 
 function showPane(pane: Pane) {
+  settingsPanel.dataset.at = pane
+  if (pane === 'data') loadVaultScene()
+  if (pane === 'privacy') loadBlockedScene()
   for (const b of paneTabs) {
     const on = b.dataset.pane === pane
     b.classList.toggle('on', on)
@@ -545,6 +560,66 @@ paneTabs.forEach((b, i) => {
 
 const setSwitch = (sel: string, on: boolean) => $(sel).setAttribute('aria-checked', String(on))
 
+// Simgesi açılmayan site: kırık resim yerine baş harfi
+document.addEventListener(
+  'error',
+  (e) => {
+    const img = e.target as HTMLElement
+    if (img.tagName !== 'IMG' || !img.dataset.letter) return
+    const b = document.createElement('b')
+    b.textContent = img.dataset.letter
+    img.replaceWith(b)
+  },
+  true,
+)
+
+// ---------- Ayar sahneleri: her sayfanın başında o ayarın şu anki hâli ----------
+
+function setScene(name: string, text: string, html: string) {
+  setText($('#scene-' + name), text)
+  const art = $('#art-' + name)
+  if (art.dataset.html !== html) art.innerHTML = art.dataset.html = html
+}
+
+const dayBars = (days: { day: string; n: number }[]) => {
+  const max = Math.max(1, ...days.map((d) => d.n))
+  return days
+    .map((d) => `<i title="${new Date(d.day + 'T12:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })}: ${d.n.toLocaleString('tr-TR')}" style="height:${d.n ? Math.max(8, (d.n / max) * 100) : 4}%"></i>`)
+    .join('')
+}
+
+function renderScenes(s: UIState) {
+  const n = s.tabs.length
+  setScene(
+    'general',
+    s.sleepingCount ? `${n} sekme açık, ${s.sleepingCount} tanesi uyuyor ve bellek harcamıyor.` : `${n} sekme açık, hepsi uyanık.`,
+    s.tabs.slice(0, 7).map((t) => `<span class="${t.sleeping ? 'asleep' : ''}${t.active ? ' now' : ''}">${t.favicon ? `<img src="${esc(t.favicon)}" data-letter="${esc((t.title || 'L').charAt(0).toLocaleUpperCase('tr'))}" alt="" />` : `<b>${esc((t.title || 'L').charAt(0).toLocaleUpperCase('tr'))}</b>`}</span>`).join(''),
+  )
+  setScene('look', 'Pencerenin ışığı, açık olan sitenin renginden gelir.', `<span class="mini ${s.layout}"><i></i><em></em></span>`)
+  const d = s.downloads
+  setScene(
+    'downloads',
+    `Aynı anda ${d.parallel} dosya, her biri ${d.connections} bağlantıyla iner.`,
+    Array.from({ length: Math.min(5, d.parallel) }, (_, r) => `<span>${Array.from({ length: d.connections }, (_, c) => `<i style="--p:${[72, 46, 88, 58, 34, 66][(r * 2 + c) % 6]}%"></i>`).join('')}</span>`).join(''),
+  )
+  setScene('dev', 'Projenin yerel, test ve canlı adresleri arasında tek tıkla geç.', '<span>Yerel</span><i></i><span>Test</span><i></i><span>Canlı</span>')
+}
+
+async function loadBlockedScene() {
+  const days = await api.blockedDays()
+  const total = (days ?? []).reduce((n, d) => n + d.n, 0)
+  setScene('privacy', !days ? 'Gizli pencerede engelleme geçmişi tutulmaz.' : total ? `Son 14 günde ${total.toLocaleString('tr-TR')} reklam ve izleyici engellendi.` : 'Engellenen reklam ve izleyiciler burada görünecek.', days && total ? dayBars(days) : '')
+}
+
+async function loadVaultScene() {
+  const { items, available } = await api.passwords()
+  setScene(
+    'data',
+    !available ? 'Şifre kasası bu bilgisayarda açılamıyor.' : items.length ? `${items.length} şifre bu bilgisayarda kilitli duruyor.` : 'Şifrelerin bu bilgisayarda, sistem anahtarlığıyla kilitli durur.',
+    Array.from({ length: 3 }, (_, i) => `<span><b>${items[i] ? esc(items[i].host.replace(/^www\./, '').charAt(0).toLocaleUpperCase('tr')) : '<svg viewBox="0 0 16 16"><circle cx="5.5" cy="10.5" r="2.8" /><path d="m7.5 8.5 5.5-5.500M11 5l1.500 1.500" /></svg>'}</b>${'<i></i>'.repeat(9 - i * 2)}</span>`).join(''),
+  )
+}
+
 function renderSettings() {
   const s = state!
   $('#default-desc').textContent = s.defaultBrowser ? 'Bağlantılar Light ile açılıyor.' : 'Diğer uygulamalardaki bağlantılar Light ile açılsın.'
@@ -556,6 +631,7 @@ function renderSettings() {
   $('#sleep-count').textContent = s.sleepingCount ? `Şu an ${s.sleepingCount} sekme uyuyor.` : ''
   settingsPanel.querySelectorAll<HTMLButtonElement>('#layout-pick button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.layout === s.layout)))
 
+  renderScenes(s)
   setSwitch('#set-kalkan', s.kalkan.enabled)
   const v = s.vpn
   $('#set-vpn-desc').textContent =
@@ -628,7 +704,14 @@ function anchorPanel(panel: HTMLElement, button: HTMLElement) {
 
 async function openKalkan() {
   hidePanels()
+  const days = await api.blockedDays()
   if (!(await openOverlay())) return
+  const total = (days ?? []).reduce((n, d) => n + d.n, 0)
+  $('#kalkan-days').hidden = !total
+  if (days && total) {
+    $('#kalkan-days .days').innerHTML = dayBars(days)
+    $('#kalkan-days p').textContent = `Son 14 günde ${total.toLocaleString('tr-TR')} engelleme`
+  }
   renderKalkan()
   anchorPanel(kalkanPanel, $('#kalkan-btn'))
   kalkanPanel.hidden = false
@@ -649,32 +732,21 @@ function renderKalkan() {
         : k.blocked === 1
           ? 'reklam ya da izleyici bu sayfada engellendi'
           : 'reklam ve izleyici bu sayfada engellendi'
-  const site = $('#kalkan-site-seg')
-  site.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
-    b.classList.toggle('on', (b.dataset.v === 'on') === !k.allowed)
-    b.disabled = !k.enabled || !k.host
-  })
-  $('#kalkan-all-seg').querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'on') === k.enabled))
+  setSwitch('#kalkan-site', k.enabled && !k.allowed)
+  $<HTMLButtonElement>('#kalkan-site').disabled = !k.enabled || !k.host
+  setSwitch('#kalkan-all', k.enabled)
 }
 
 $('#kalkan-btn').onclick = openKalkan
-$('#kalkan-site-seg').querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
-  b.onclick = () => {
-    const wantOn = b.dataset.v === 'on'
-    if (wantOn === state!.kalkan.allowed) {
-      closeOverlay()
-      api.tool('kalkan-site')
-    }
-  }
-})
-$('#kalkan-all-seg').querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
-  b.onclick = () => {
-    if ((b.dataset.v === 'on') !== state!.kalkan.enabled) {
-      closeOverlay()
-      api.tool('kalkan-power', b.dataset.v)
-    }
-  }
-})
+$('#kalkan-site').onclick = () => {
+  closeOverlay()
+  api.tool('kalkan-site')
+}
+$('#kalkan-all').onclick = () => {
+  const arg = state!.kalkan.enabled ? 'off' : 'on'
+  closeOverlay()
+  api.tool('kalkan-power', arg)
+}
 
 // ---------- VPN paneli ----------
 
@@ -1315,6 +1387,7 @@ document.addEventListener('click', (e) => {
   if (b.dataset.open === 'downloads') openDownloads()
   if (b.dataset.open === 'import') openImport()
   if (b.dataset.open === 'vpn') openVpn()
+  if (b.dataset.open === 'kalkan') openKalkan()
   if (b.dataset.open === 'settings') openSettings()
   if (b.dataset.open === 'settings-dev') openSettings('dev')
   const tool = { picker: openPicker, design: openDesign, convert: openConvert, storage: () => openStorage(), info: openInfo, gallery: () => openGallery() }[b.dataset.open ?? '']
@@ -2315,6 +2388,14 @@ function updateRow(row: HTMLElement, d: DownloadInfo) {
 let videoAsked = '' // kaliteleri istenen adres
 let videoData: Awaited<ReturnType<typeof api.videoDetails>> | null = null
 let videoHtml = ''
+// Son seçilen kalite hatırlanır; bu videoda yoksa ona en yakın düşük kalite
+function chosenVideo(options: VideoChoice[]) {
+  const want = localStorage.getItem('video-kalite') ?? '1080p'
+  if (want === 'ses') return options.find((o) => o.audio)!
+  const height = (label: string) => (label === '4K' ? 2160 : parseInt(label))
+  const videos = options.filter((o) => !o.audio)
+  return videos.find((o) => height(o.label) <= height(want)) ?? videos.at(-1) ?? options[0]
+}
 async function askVideo(url: string) {
   videoAsked = url
   videoData = null
@@ -2343,18 +2424,30 @@ function renderVideo() {
     return
   } else if (!videoData) html = '<p>Kaliteler alınıyor</p><div class="dv-bar wait"><i style="width:100%"></i></div>'
   else if ('error' in videoData) html = `<p>${esc(videoData.error)}</p><button class="chip" data-v="retry">Tekrar dene</button>`
-  else
-    html = `<p class="dv-title">${esc(videoData.title)}${videoData.duration ? ` <span>${fmtTime(videoData.duration)}</span>` : ''}</p><div class="dv-opts">${videoData.options
-      .map((o) => `<button data-id="${esc(o.id)}"><b>${esc(o.label)}</b><span>${fmtSize(o.size)}${o.note ? ` · ${esc(o.note)}` : ''}</span></button>`)
-      .join('')}</div>${videoData.options.some((o) => !o.audio && o.note) ? '<p class="dv-note">AV1 kaliteleri QuickTime açmayabilir, Light ya da VLC ile izleyebilirsin.</p>' : ''}`
-  html = '<h3>Bu video</h3>' + html
-  if (html !== videoHtml) box.innerHTML = videoHtml = html
+  else {
+    const { options, title, duration, thumb } = videoData
+    const videos = options.filter((o) => !o.audio)
+    const o = chosenVideo(options)
+    const warning = !o.audio && o.note ? `${o.label} QuickTime’da açılmayabilir, Light ya da VLC ile izle` : ''
+    html = `<div class="dv-top"><img src="${esc(thumb)}" alt="" /><div><b title="${esc(title)}">${esc(title)}</b>${duration ? `<span>${fmtTime(duration)}</span>` : ''}</div></div>
+      <div class="seg dv-seg" role="group" aria-label="Kalite">${videos.map((v) => `<button data-q="${v.label}" class="${v === o ? 'on' : ''}" aria-pressed="${v === o}">${v.label}</button>`).join('')}<button data-q="ses" class="${o.audio ? 'on' : ''}" aria-pressed="${o.audio}">Ses</button></div>
+      <button class="dv-get" data-id="${esc(o.id)}">İndir <span>${fmtSize(o.size)}</span></button>
+      ${warning ? `<p class="dv-note">${esc(warning)}</p>` : ''}`
+  }
+  if (html === videoHtml) return
+  const focus = (document.activeElement as HTMLElement | null)?.dataset.q
+  box.innerHTML = videoHtml = html
+  if (focus) box.querySelector<HTMLElement>(`[data-q="${focus}"]`)?.focus()
 }
 $('#dl-video').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('button')
   if (!b || !state?.video) return
   if (b.dataset.v === 'on') api.tool('video-tool', 'on')
   if (b.dataset.v === 'retry') askVideo(state.video)
+  if (b.dataset.q) {
+    localStorage.setItem('video-kalite', b.dataset.q)
+    renderVideo()
+  }
   if (b.dataset.id) {
     api.downloadVideo(state.video, b.dataset.id)
     $('#dl-list').scrollTop = 0

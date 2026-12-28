@@ -197,7 +197,7 @@ function start(args: string[], url: string, signal: AbortSignal | undefined, onL
     const child = spawn(
       binary(),
       ['--ignore-config', '--config-locations', '-', '--no-playlist', '--no-warnings', '--color', 'never', '--encoding', 'utf-8', '--socket-timeout', '20',
-        '--cache-dir', path.join(root(), 'onbellek'), '--no-js-runtimes', '--js-runtimes', `node:${process.execPath}`, ...args, '--', url],
+        '--cache-dir', path.join(root(), 'onbellek'), '--no-js-runtimes', '--js-runtimes', `node:${process.execPath}`, ...args, ...(url ? ['--', url] : [])],
       { env: { ...env, ELECTRON_RUN_AS_NODE: '1', PYTHONIOENCODING: 'utf-8' }, windowsHide: true, stdio: 'pipe' },
     )
     children.add(child)
@@ -225,7 +225,8 @@ function start(args: string[], url: string, signal: AbortSignal | undefined, onL
 }
 
 function explain(text: string) {
-  if (/not a bot|confirm your age|sign in/i.test(text)) return 'YouTube bu video için giriş istiyor, indirilemiyor'
+  if (/not a bot|too many requests|429/i.test(text)) return 'YouTube kısa sürede çok istek aldığı için geçici olarak durdurdu, biraz sonra tekrar dene'
+  if (/confirm your age|sign in/i.test(text)) return 'YouTube bu video için giriş istiyor, indirilemiyor'
   if (/private video/i.test(text)) return 'Bu video gizli'
   if (/drm/i.test(text)) return 'Bu video kopya korumalı'
   if (/live event|premieres in/i.test(text)) return 'Bu yayın henüz başlamadı'
@@ -256,7 +257,7 @@ interface Format {
   audio_channels?: number
 }
 
-const cache = new Map<string, { at: number; title: string; duration: number; options: VideoOption[] }>()
+const cache = new Map<string, { at: number; title: string; duration: number; options: VideoOption[]; json: string }>()
 
 export async function videoDetails(ses: Session, url: string) {
   const old = cache.get(url)
@@ -280,7 +281,7 @@ export async function videoDetails(ses: Session, url: string) {
   if (d.is_live) throw new Error('Canlı yayın bitmeden indirilemez')
   const options = choices(d.formats ?? [])
   if (!options.length) throw new Error('Bu videonun indirilebilir bir kalitesi yok')
-  const out = { at: Date.now(), title: d.title || 'YouTube videosu', duration: d.duration ?? 0, options }
+  const out = { at: Date.now(), title: d.title || 'YouTube videosu', duration: d.duration ?? 0, options, json }
   if (cache.size > 20) cache.clear()
   cache.set(url, out)
   return out
@@ -303,15 +304,17 @@ function choices(formats: Format[]): VideoOption[] {
     const old = best.get(p)
     if (!old || rank(f) > rank(old) || (rank(f) === rank(old) && size(f) > size(old))) best.set(p, f)
   }
-  const video = [...best].sort((a, b) => b[0] - a[0]).map(([p, f]) => ({
+  // Seçim kısa kalsın: 360p'nin altı sadece daha iyisi yoksa listelenir
+  const good = [...best].filter(([p]) => p >= 360)
+  const video = (good.length ? good : [...best]).sort((a, b) => b[0] - a[0]).slice(0, 6).map(([p, f]) => ({
     id: f.format_id,
-    label: `${p >= 2160 ? '4K' : `${p}p`}${(f.fps ?? 0) > 30 ? ` ${Math.round(f.fps!)} fps` : ''}`,
+    label: p >= 2160 ? '4K' : `${p}p`,
     size: size(f) + size(audio),
     audio: false,
     note: f.vcodec!.startsWith('avc1') ? '' : f.vcodec!.startsWith('av01') ? 'AV1' : 'VP9',
     formats: [f.format_id, audio.format_id],
   }))
-  return [...video, { id: audio.format_id, label: 'Sadece ses', size: size(audio), audio: true, note: 'M4A', formats: [audio.format_id] }]
+  return [...video, { id: audio.format_id, label: 'Sadece ses', size: size(audio), audio: true, note: '', formats: [audio.format_id] }]
 }
 
 // ---------- İndirme ----------
@@ -322,10 +325,10 @@ export async function fetchFormats(url: string, formats: string[], dir: string, 
   fs.mkdirSync(dir, { recursive: true })
   const got = new Map<string, number>()
   const limit = getSettings().downloads.limit
-  await start(
-    ['-f', formats.join(','), '-P', dir, '-o', '%(format_id)s.%(ext)s', '--fixup', 'never', '--continue', '--no-mtime', '--quiet', '--progress', '--newline',
+  const run = (source: string[], from: string) => start(
+    [...source, '-f', formats.join(','), '-P', dir, '-o', '%(format_id)s.%(ext)s', '--fixup', 'never', '--continue', '--no-mtime', '--quiet', '--progress', '--newline',
       '--progress-template', 'download:LIGHT %(info.format_id)s %(progress.downloaded_bytes)s', ...(limit ? ['--limit-rate', `${limit}K`] : [])],
-    url, signal,
+    from, signal,
     (line) => {
       const m = line.match(/LIGHT (\S+) (\d+)/)
       if (!m) return
@@ -333,6 +336,18 @@ export async function fetchFormats(url: string, formats: string[], dir: string, 
       onProgress([...got.values()].reduce((a, b) => a + b, 0))
     },
   )
+  // Kaliteler öğrenilirken alınan bilgi (adresleri birkaç saat geçerli) yeniden kullanılır: YouTube'a her
+  // indirmede ve her devam etmede baştan sorulmaz. Adresler eskimişse ya da IP değiştiyse yeniden sorulur.
+  const known = cache.get(url)
+  if (known && Date.now() - known.at < 4 * 3600_000) {
+    const file = path.join(dir, 'bilgi.json')
+    fs.writeFileSync(file, known.json)
+    await run(['--load-info-json', file], '').catch((err) => {
+      if (signal.aborted) throw err
+      got.clear()
+      return run([], url)
+    })
+  } else await run([], url)
   const files = fs.readdirSync(dir)
   return formats.map((id) => {
     const f = files.find((x) => path.parse(x).name === id)

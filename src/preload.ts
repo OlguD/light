@@ -27,6 +27,7 @@ const api: BrowserAPI = {
   suggest: (text) => ipcRenderer.invoke('history:suggest', text),
   bookmarks: (text) => ipcRenderer.invoke('bookmarks:search', text),
   removeBookmark: (url) => ipcRenderer.send('bookmarks:remove', url),
+  blockedDays: () => ipcRenderer.invoke('stats:days'),
   passwords: () => ipcRenderer.invoke('pw:list'),
   passwordAction: (action, id) => ipcRenderer.invoke('pw:action', action, id),
   importSources: () => ipcRenderer.invoke('import:sources'),

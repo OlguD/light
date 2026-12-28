@@ -121,14 +121,9 @@
         <span id="kalkan-big">0</span>
         <span id="kalkan-caption">reklam ve izleyici bu sayfada engellendi</span>
       </div>
-      <div class="row static">
-        Bu sitede
-        <span class="seg" id="kalkan-site-seg"><button data-v="on">Açık</button><button data-v="off">Kapalı</button></span>
-      </div>
-      <div class="row static">
-        Tüm sitelerde
-        <span class="seg" id="kalkan-all-seg"><button data-v="on">Açık</button><button data-v="off">Kapalı</button></span>
-      </div>
+      <div id="kalkan-days" hidden><div class="days"></div><p></p></div>
+      <div class="row static">Bu sitede <button class="switch" id="kalkan-site" role="switch" aria-checked="false" aria-label="Bu sitede kalkan"></button></div>
+      <div class="row static">Tüm sitelerde <button class="switch" id="kalkan-all" role="switch" aria-checked="false" aria-label="Tüm sitelerde kalkan"></button></div>
       <p class="hint" id="kalkan-hint">EasyList, EasyPrivacy ve uBlock Origin listeleri. Haftada bir kendiliğinden güncellenir.</p>
     </div>
 
@@ -236,6 +231,15 @@
 
     <!-- Araçlar menüsü: sadece eylemler. Kalıcı tercihler Ayarlar'da. -->
     <div id="tools" class="panel glass-strong" hidden>
+      <div class="here">
+        <span id="here-icon"></span>
+        <div><b id="here-host"></b><span id="here-safe"></span></div>
+        <button class="icon-btn" data-open="settings" title="Ayarlar (⌘,)" aria-label="Ayarlar"><svg viewBox="0 0 16 16"><path d="M2.5 5h6M12 5h1.5M2.5 11H4M7.5 11h6" /><circle cx="10.2" cy="5" r="1.7" /><circle cx="5.8" cy="11" r="1.7" /></svg></button>
+      </div>
+      <div class="quick">
+        <button id="quick-kalkan" data-open="kalkan"><svg viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4.1c0 3.1-2.1 5.5-5 6.5-2.9-1-5-3.400-5-6.500V3.600z" /><path d="m5.700 8 1.600 1.600 3-3.200" /></svg><b>Kalkan</b><span></span></button>
+        <button id="quick-vpn" data-open="vpn"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.800" /><path d="M2.200 8h11.600M8 2.200c2 1.700 2.900 3.600 2.900 5.800S10 12.100 8 13.800C6 12.100 5.100 10.200 5.100 8S6 3.900 8 2.200z" /></svg><b>VPN</b><span></span></button>
+      </div>
       <div class="sec">Sayfa</div>
       <div class="tiles">
         <button class="tile" data-tool="shot-visible" title="Ekran görüntüsü (⇧⌘S)"><svg viewBox="0 0 16 16"><path d="M2.5 5.5v-2h2M11.5 3.5h2v2M13.5 10.5v2h-2M4.5 12.5h-2v-2" /><circle cx="8" cy="8" r="2" /></svg><span>Görüntü al</span></button>
@@ -244,7 +248,7 @@
         <button class="tile" data-tool="print" title="Yazdır (⌘P)"><svg viewBox="0 0 16 16"><path d="M4.5 6V2.5h7V6M4.5 11.5h-2v-5h11v5h-2M4.5 9.5h7v4h-7z" /></svg><span>Yazdır</span></button>
       </div>
       <div class="sec">Tasarım ve kod</div>
-      <div class="tiles">
+      <div class="tiles code">
         <button class="tile" data-tool="inspect" title="Öğeyi incele (⇧⌘C)"><svg viewBox="0 0 16 16"><path d="M10.5 6.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h3" /><path d="m8.5 8.5 5 1.8-2.2.9-.9 2.3z" /></svg><span>İncele</span></button>
         <button class="tile" data-open="picker" title="Renk al (⌥⌘C)"><svg viewBox="0 0 16 16"><path d="M9.3 4.2 11.8 6.7" /><path d="M10.6 2.9a1.7 1.7 0 0 1 2.5 2.5l-1.3 1.3-2.5-2.5z" /><path d="M10.5 5.5 4.6 11.4l-1.9.6.6-1.9L9.2 4.2" /></svg><span>Renk al</span></button>
         <button class="tile" data-open="design" title="Renkler, yazı tipleri ve görseller"><svg viewBox="0 0 16 16"><path d="M8 2.3a5.7 5.7 0 0 0 0 11.4c.9 0 1.3-.7 1-1.4-.4-.9.2-1.9 1.2-1.9h1.6a1.9 1.9 0 0 0 1.9-1.9C13.7 5.1 11.2 2.3 8 2.3z" /><circle cx="5.3" cy="7.6" r=".9" /><circle cx="7.3" cy="5" r=".9" /><circle cx="10.3" cy="5.6" r=".9" /></svg><span>Palet</span></button>
@@ -270,8 +274,6 @@
         <div class="sec">Ortam <button class="link" data-open="settings-dev">Düzenle</button></div>
         <div id="tools-env"></div>
       </div>
-      <hr />
-      <button class="row" data-open="settings"><svg viewBox="0 0 16 16"><path d="M2.5 5h6M12 5h1.5M2.5 11H4M7.5 11h6" /><circle cx="10.2" cy="5" r="1.7" /><circle cx="5.8" cy="11" r="1.7" /></svg>Ayarlar <span class="keys"><i>⌘</i><i>,</i></span></button>
     </div>
 
     <!-- Sayfadaki resim ve videolar -->
@@ -392,40 +394,51 @@
       <button id="settings-close" class="icon-btn" title="Kapat (Esc)"><svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg></button>
       <div id="panes">
         <section id="pane-general">
-          <h2>Genel</h2>
+          <header class="scene"><div><h2>Genel</h2><p id="scene-general"></p></div><div class="art art-general" id="art-general" aria-hidden="true"></div></header>
+          <div class="sets">
           <div class="set"><div><b>Varsayılan tarayıcı</b><p id="default-desc"></p></div><button class="chip" id="set-default"></button></div>
           <div class="set"><div><b>Sekme uyutma</b><p>Uzun süre bakmadığın sekmeler bellekten çıkar, tıklayınca yeniden yüklenir. Yarım kalan yazısı olan sekme uyutulmaz. <span id="sleep-count"></span></p></div>
             <span class="seg" id="sleep-seg"><button data-arg="0">Kapalı</button><button data-arg="15">15 dk</button><button data-arg="30">30 dk</button><button data-arg="60">1 sa</button></span></div>
+          </div>
         </section>
         <section id="pane-downloads" hidden>
-          <h2>İndirme</h2>
+          <header class="scene"><div><h2>İndirme</h2><p id="scene-downloads"></p></div><div class="art art-downloads" id="art-downloads" aria-hidden="true"></div></header>
+          <div class="sets">
           <div class="set"><div><b>Aynı anda inen dosya</b><p>Fazlası sırada bekler, yer açılınca kendiliğinden başlar.</p></div><span class="seg dl-seg" data-key="parallel" role="group" aria-label="Aynı anda inen dosya"><button data-arg="1">1</button><button data-arg="3">3</button><button data-arg="5">5</button><button data-arg="10">10</button></span></div>
           <div class="set"><div><b>Dosya başına bağlantı</b><p>Çok bağlantı yavaş sunucularda hızı artırır. Yeni başlayan indirmelerde geçerli olur.</p></div><span class="seg dl-seg" data-key="connections" role="group" aria-label="Dosya başına bağlantı"><button data-arg="1">1</button><button data-arg="3">3</button><button data-arg="6">6</button></span></div>
           <div class="set"><div><b>Hız sınırı</b><p>2 MB’tan büyük bütün indirmelerin toplam hızı.</p></div><span class="seg dl-seg" data-key="limit" role="group" aria-label="Hız sınırı"><button data-arg="0">Yok</button><button data-arg="1024">1 MB/sn</button><button data-arg="5120">5 MB/sn</button><button data-arg="10240">10 MB/sn</button></span></div>
           <div class="set"><div><b>Türe göre klasörle</b><p>Yeni indirmeler Videolar, Müzik, Belgeler gibi alt klasörlere ayrılır.</p></div><button class="switch" id="set-dl-sort" role="switch" aria-checked="false" aria-label="Türe göre klasörle"></button></div>
           <div class="set"><div><b>YouTube videoları</b><p id="set-video-desc"></p></div><button class="switch" id="set-video" role="switch" aria-checked="false" aria-label="YouTube videoları"></button></div>
+          </div>
         </section>
         <section id="pane-look" hidden>
-          <h2>Görünüm</h2>
+          <header class="scene"><div><h2>Görünüm</h2><p id="scene-look"></p></div><div class="art art-look" id="art-look" aria-hidden="true"></div></header>
+          <div class="sets">
           <div class="set stack"><div><b>Sekmelerin yeri</b><p>⇧⌘L ile de değiştirebilirsin.</p></div>
             <div id="layout-pick" role="radiogroup" aria-label="Sekmelerin yeri">
               <button role="radio" data-layout="top"><span class="mini top"><i></i><em></em></span>Üstte</button>
               <button role="radio" data-layout="side"><span class="mini side"><i></i><em></em></span>Yanda</button>
             </div></div>
           <div class="set"><div><b>Yeni sekme sayfası</b><p>Arka plan, adın, saat, kısayollar ve istatistikler.</p></div><button class="chip" data-tool="customize">Özelleştir</button></div>
+          </div>
         </section>
         <section id="pane-privacy" hidden>
-          <h2>Gizlilik</h2>
+          <header class="scene"><div><h2>Gizlilik</h2><p id="scene-privacy"></p></div><div class="art art-privacy" id="art-privacy" aria-hidden="true"></div></header>
+          <div class="sets">
           <div class="set"><div><b>Kalkan</b><p>Reklamları ve izleyicileri bütün sitelerde engeller. Tek bir site için adres çubuğundaki kalkandan kapatabilirsin.</p></div><button class="switch" id="set-kalkan" role="switch" aria-checked="false" aria-label="Kalkan"></button></div>
           <div class="set"><div><b>VPN</b><p id="set-vpn-desc"></p></div><button class="chip" data-open="vpn">Yönet</button></div>
+          </div>
         </section>
         <section id="pane-data" hidden>
-          <h2>Şifreler ve veriler</h2>
+          <header class="scene"><div><h2>Şifreler ve veriler</h2><p id="scene-data"></p></div><div class="art art-data" id="art-data" aria-hidden="true"></div></header>
+          <div class="sets">
           <div class="set"><div><b>Kayıtlı şifreler</b><p>Sistem anahtarlığıyla şifrelenip bu bilgisayarda saklanır.</p></div><button class="chip" data-open="passwords">Şifreleri aç</button></div>
           <div class="set"><div><b>Başka tarayıcıdan aktar</b><p>Chrome, Brave, Edge ya da Arc’taki yer imlerini ve geçmişi al.</p></div><button class="chip" data-open="import">Aktar</button></div>
+          </div>
         </section>
         <section id="pane-dev" hidden>
-          <h2>Geliştirici</h2>
+          <header class="scene"><div><h2>Geliştirici</h2><p id="scene-dev"></p></div><div class="art art-dev" id="art-dev" aria-hidden="true"></div></header>
+          <div class="sets">
           <div class="set"><div><b>Geliştirici modu</b><p>Araçlar menüsüne cihaz önizleme, ortam geçişi ve site verisi temizlemeyi ekler.</p></div><button class="switch" id="set-dev" role="switch" aria-checked="false" aria-label="Geliştirici modu"></button></div>
           <div id="dev-more">
             <div class="set head"><div><b>Ortamlar</b><p>Aynı projenin yerel, test ve canlı adreslerini gir. Birindeyken tek tıkla diğerine geçersin, sayfa yolu korunur.</p></div></div>
@@ -437,11 +450,13 @@
               <button class="chip primary" id="env-save">Kaydet</button>
             </div>
           </div>
+          </div>
         </section>
         <section id="pane-about" hidden>
-          <h2>Hakkında</h2>
-          <div class="set"><div><b>Light</b><p id="set-version"></p></div></div>
+          <header class="scene"><div><h2>Light</h2><p id="set-version"></p></div><div class="art art-about" id="art-about" aria-hidden="true"><img src="light.svg" alt="" /></div></header>
+          <div class="sets">
           <div class="set"><div><b>Güncellemeler</b><p id="set-update-desc"></p></div><button class="chip" id="set-update">Şimdi denetle</button></div>
+          </div>
         </section>
       </div>
     </div>

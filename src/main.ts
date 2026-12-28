@@ -29,7 +29,7 @@ import { pageInfo, pageMedia, pageSummary, readStore, StoreKind, toggleInspect, 
 import { loadSession, saveSession, SavedWindow } from './restore'
 import { applyTorLevel, createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
 import { getSettings, Layout, saveSettings } from './settings'
-import { flushStats, resetStats } from './stats'
+import { flushStats, resetStats, summary } from './stats'
 import { NEW_TAB, newTabData, saveNewTabPrefs, setPhoto } from './newtab'
 import { resetDefaultBrowserCache, Win } from './tabs'
 import { checkForUpdates, onUpdateChange, startUpdates } from './updater'
@@ -326,7 +326,8 @@ ipcMain.handle('video:details', async (e, page: string) => {
   if (!w || w.tor || !url || !getSettings().downloads.video) return { error: 'Bu sayfadaki video indirilemez' }
   try {
     const d = await videoDetails(w.ses, url)
-    return { title: d.title, duration: d.duration, options: d.options.map(({ formats: _f, ...o }) => o) }
+    const thumb = previewUrls(w.ses, url, [`https://i.ytimg.com/vi/${url.slice(-11)}/mqdefault.jpg`])[0]
+    return { title: d.title, duration: d.duration, thumb, options: d.options.map(({ formats: _f, ...o }) => o) }
   } catch (err) {
     return { error: (err as Error).message }
   }
@@ -353,6 +354,8 @@ ipcMain.handle('info:get', (e) => {
 })
 ipcMain.handle('design:capture', (e) => winOf(e)?.captureActive() ?? null)
 ipcMain.on('design:download', fromUI((w, url: string) => w.activeContents?.downloadURL(String(url))))
+// Engelleme özeti (Ayarlar ve Kalkan paneli); gizli pencerede normal gezinmenin izi gösterilmez
+ipcMain.handle('stats:days', (e) => (winOf(e)?.incognito === false ? summary().days.slice(-14).map((d) => ({ day: d.day, n: d.n })) : null))
 ipcMain.handle('dl:list', () => downloadList())
 ipcMain.on('dl:action', (_e, id: number, action: Parameters<typeof downloadAction>[1]) => downloadAction(Number(id), action))
 ipcMain.on('dl:add', fromUI((w, urls: unknown, fromPage: boolean) => {

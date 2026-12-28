@@ -164,10 +164,11 @@ interface BrowserAPI {
   writeStore(kind: 'cookies' | 'local' | 'session', action: 'set' | 'remove' | 'clear', key?: string, value?: string): Promise<void>
   pageInfo(): Promise<PageInfo | null>
   downloads(): Promise<DownloadInfo[]>
+  blockedDays(): Promise<{ day: string; n: number }[] | null>
   downloadAction(id: number, action: 'pause' | 'resume' | 'start' | 'cancel' | 'open' | 'show' | 'remove' | 'retry'): void
   addDownloads(urls: string[], fromPage: boolean): void
   clearDownloads(): void
-  videoDetails(url: string): Promise<{ title: string; duration: number; options: VideoChoice[] } | { error: string }>
+  videoDetails(url: string): Promise<{ title: string; duration: number; thumb: string; options: VideoChoice[] } | { error: string }>
   downloadVideo(url: string, option: string): void
   gallery(): Promise<GalleryData | null>
   downloadMedia(urls: string[]): void
