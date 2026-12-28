@@ -18,8 +18,8 @@
 | Windows 10/11 (64-bit) | [Light-Setup-x64.exe](https://github.com/OlguD/light/releases/latest/download/Light-Setup-x64.exe) |
 | Linux (64-bit) | [AppImage](https://github.com/OlguD/light/releases/latest/download/Light-linux-x86_64.AppImage) · [.deb](https://github.com/OlguD/light/releases/latest/download/Light-linux-amd64.deb) |
 
-**macOS:** Light isn't signed by Apple yet. On first launch click OK on the warning, then open System Settings › Privacy & Security and click "Open Anyway". When a new version is out, Light tells you and downloads it.
-**Windows / Linux (AppImage):** updates download in the background and install on restart.
+**macOS:** Light isn't signed by Apple yet. On first launch click OK on the warning, then open System Settings › Privacy & Security and click "Open Anyway". Keep Light in the Applications folder so it can update itself.
+**macOS / Windows / Linux (AppImage):** updates download in the background and install on restart. Settings › Check now does the same on demand.
 
 ## What's inside
 

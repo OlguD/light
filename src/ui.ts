@@ -569,6 +569,7 @@ function renderSettings() {
     error: 'Güncellemeler denetlenemedi.',
   }[u.status]
   $<HTMLButtonElement>('#set-update').disabled = u.status === 'checking' || u.status === 'downloading'
+  $('#set-update').textContent = u.status === 'downloaded' ? 'Yeniden başlat ve kur' : 'Şimdi denetle'
 }
 
 $('#settings-close').onclick = closeOverlay

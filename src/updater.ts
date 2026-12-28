@@ -2,7 +2,7 @@
 // İndirilen dosya, sürümle birlikte yayınlanan latest*.yml içindeki SHA-512 özetiyle doğrulanır.
 // Windows: kurucu sessizce çalışır ve Light'ı yeniden açar.
 // Linux (AppImage): yeni dosya eskisinin yerine geçer. Linux (.deb): paket sistemin kurucusuyla açılır.
-// macOS: uygulama imzasız olduğu için kendini değiştiremez; .dmg indirilip açılır.
+// macOS: .zip indirilir, açılır; Light kapanınca küçük bir betik eski Light.app'in yerine yenisini koyup açar.
 
 import { app, net, shell } from 'electron'
 import { spawn } from 'node:child_process'
@@ -45,7 +45,7 @@ interface Asset {
 // Bu sistem için doğru kurulum dosyası
 function pickAsset(assets: Asset[]): Asset | undefined {
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
-  if (process.platform === 'darwin') return assets.find((a) => a.name.endsWith(`${arch}.dmg`))
+  if (process.platform === 'darwin') return assets.find((a) => a.name.endsWith(`mac-${arch}.zip`))
   if (process.platform === 'win32') return assets.find((a) => /Setup.*\.exe$/.test(a.name))
   if (process.env.APPIMAGE) return assets.find((a) => a.name.endsWith('.AppImage'))
   return assets.find((a) => a.name.endsWith('.deb'))
@@ -86,7 +86,7 @@ async function download(url: string, file: string, hash: string | null) {
 
 async function check(manual: boolean) {
   if (info.status === 'downloading' || ready) {
-    if (manual && ready) notify(`Light ${info.latest} hazır`, { label: 'Yeniden başlat', run: ready })
+    if (manual && ready) ready() // ikinci basış: kur ve yeniden aç
     return
   }
   set({ status: 'checking' })
@@ -104,15 +104,21 @@ async function check(manual: boolean) {
     set({ status: 'available', latest })
     const hash = await expectedHash(release.assets, asset.name)
 
-    // macOS ve .deb: kullanıcı kurar; Windows ve AppImage: arka planda indir, yeniden başlatınca kur
-    if (process.platform === 'darwin' || (process.platform === 'linux' && !process.env.APPIMAGE)) {
+    // .deb: kullanıcı kurar; diğerleri: arka planda indir, yeniden başlatınca kur
+    if (process.platform === 'darwin' && !macBundle()) {
+      notify(`Light ${latest} çıktı. Kendini güncelleyebilmesi için Light'ı Uygulamalar klasörüne taşı`)
+      set({ status: 'error' })
+      return
+    }
+    if (process.platform === 'linux' && !process.env.APPIMAGE) {
       notify(`Light ${latest} çıktı`, { label: 'İndir ve aç', run: () => manualInstall(asset, hash) })
       return
     }
     set({ status: 'downloading' })
     const file = process.env.APPIMAGE ? process.env.APPIMAGE + '.yeni' : path.join(os.tmpdir(), asset.name)
     await download(asset.browser_download_url, file, hash)
-    ready = () => installAndRestart(file)
+    const ready_ = process.platform === 'darwin' ? await unpackMac(file) : file
+    ready = () => installAndRestart(ready_)
     set({ status: 'downloaded' })
     notify(`Light ${latest} hazır`, { label: 'Yeniden başlat', run: ready })
   } catch {
@@ -127,7 +133,7 @@ async function manualInstall(asset: Asset, hash: string | null) {
     const file = path.join(app.getPath('downloads'), asset.name)
     await download(asset.browser_download_url, file, hash)
     set({ status: 'downloaded' })
-    notify(process.platform === 'darwin' ? 'Kurulum dosyası açılıyor: Light\'ı Uygulamalar klasörüne sürükle' : 'Paket kurucuda açılıyor')
+    notify('Paket kurucuda açılıyor')
     shell.openPath(file)
   } catch {
     set({ status: 'error' })
@@ -135,8 +141,58 @@ async function manualInstall(asset: Asset, hash: string | null) {
   }
 }
 
+// Çalışan Light.app; DMG'den ya da yazılamayan bir yerden açıldıysa null
+function macBundle(): string | null {
+  const bundle = path.resolve(app.getPath('exe'), '../../..')
+  if (!bundle.endsWith('.app') || bundle.startsWith('/Volumes/')) return null
+  try {
+    fs.accessSync(path.dirname(bundle), fs.constants.W_OK)
+    return bundle
+  } catch {
+    return null
+  }
+}
+
+// .zip'i ditto ile aç (sembolik bağlar ve izinler korunur), içindeki Light.app'i döndür
+async function unpackMac(zip: string): Promise<string> {
+  const dir = path.join(os.tmpdir(), 'light-guncelleme')
+  fs.rmSync(dir, { recursive: true, force: true })
+  fs.mkdirSync(dir)
+  await new Promise<void>((res, rej) =>
+    spawn('/usr/bin/ditto', ['-x', '-k', zip, dir]).on('exit', (c) => (c === 0 ? res() : rej(new Error('ditto ' + c)))),
+  )
+  fs.rmSync(zip, { force: true })
+  const appDir = fs.readdirSync(dir).find((n) => n.endsWith('.app'))
+  if (!appDir) throw new Error('Paket içinde uygulama yok')
+  return path.join(dir, appDir)
+}
+
+// Light kapanınca eskisini kenara al, yenisini koy, aç; bir şey ters giderse eskisini geri koy
+function swapMacBundle(newApp: string) {
+  const bundle = macBundle()!
+  const old = bundle + '.eski'
+  const script = `
+while kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done
+rm -rf "\${OLD:?}"
+if mv "$APP" "$OLD" && mv "$NEW" "$APP"; then
+  rm -rf "\${OLD:?}"
+  xattr -dr com.apple.quarantine "$APP" 2>/dev/null
+else
+  [ -d "$APP" ] || mv "$OLD" "$APP"
+fi
+open "$APP"
+`
+  spawn('/bin/sh', ['-c', script], {
+    detached: true,
+    stdio: 'ignore',
+    env: { ...process.env, APP: bundle, OLD: old, NEW: newApp },
+  }).unref()
+}
+
 function installAndRestart(file: string) {
-  if (process.platform === 'win32') {
+  if (process.platform === 'darwin') {
+    swapMacBundle(file)
+  } else if (process.platform === 'win32') {
     // Tek tıkla kurulan NSIS kurucusu: sessiz kurar, bitince Light'ı açar
     spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref()
   } else if (process.env.APPIMAGE) {
