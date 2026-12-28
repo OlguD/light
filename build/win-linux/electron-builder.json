@@ -1,0 +1,83 @@
+{
+  "appId": "io.github.olgud.light",
+  "productName": "Light",
+  "copyright": "© 2026 Light",
+  "directories": {
+    "output": "release",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist/**/*",
+    "ui/**/*",
+    "package.json"
+  ],
+  "fileAssociations": [
+    {
+      "ext": [
+        "html",
+        "htm"
+      ],
+      "name": "HTML document",
+      "role": "Viewer"
+    }
+  ],
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "OlguD",
+      "repo": "light",
+      "releaseType": "release"
+    }
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "artifactName": "Light-Setup-${arch}.${ext}"
+  },
+  "nsis": {
+    "oneClick": true,
+    "perMachine": false,
+    "shortcutName": "Light"
+  },
+  "linux": {
+    "target": [
+      {
+        "target": "AppImage",
+        "arch": [
+          "x64"
+        ]
+      },
+      {
+        "target": "deb",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "category": "Network;WebBrowser",
+    "maintainer": "Light <light@users.noreply.github.com>",
+    "executableName": "light",
+    "artifactName": "Light-linux-${arch}.${ext}",
+    "mimeTypes": [
+      "x-scheme-handler/http",
+      "x-scheme-handler/https",
+      "text/html"
+    ],
+    "desktop": {
+      "entry": {
+        "StartupWMClass": "Light"
+      }
+    },
+    "syncDesktopName": true
+  },
+  "electronLanguages": [
+    "en-US",
+    "tr"
+  ]
+}

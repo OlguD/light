@@ -29,7 +29,7 @@
 - **Tor window**: Tor is downloaded on first use and verified with the Tor Browser Developers signing key; pick the exit country, get a new identity in one click
 - **Ghost mode** in Tor windows: the page area snaps to standard sizes (letterboxing); screen, pixel ratio, CPU, memory, time zone (UTC), language and OS look the same for everyone; canvas readback is blank; WebGL, WebGPU, offline audio and WebRTC are off; timers are rounded to 100 ms. Three security levels: Standard, Safer (no JavaScript on non-HTTPS sites), Safest (no JavaScript anywhere). It makes tracking much harder, but Tor Browser is still the choice when anonymity is life-critical
 - **Password manager**: vault encrypted with the system keychain; a password only goes to its own site and only when you pick it; CSV import/export
-- **Fast download manager**: large files download over 8 connections at once (a finished connection takes over half of the largest remaining part), pause and resume, survives restarts, keeps VPN/Tor/private settings; no third-party code
+- **Fast download manager**: large files download over up to 6 connections at once (a finished connection takes over half of the largest remaining part), queue, speed limit, paste a list of links, folders by file type, picks up videos and audio playing on the page, pause and resume, survives restarts, keeps VPN/Tor/private settings; no third-party code
 - **Bookmarks and import** from Chrome, Brave, Edge and Arc (bookmarks and history)
 - **Command box** (⌘K) for addresses, search, open tabs, bookmarks and history
 - **Tab sleeping**, session restore, pinned tabs, split view, tabs on top or on the side
@@ -71,7 +71,8 @@ Light is not as fingerprint-resistant as Tor Browser. For high-stakes anonymity,
 ```bash
 npm install
 npm start          # development
-npm run dist       # installer for this system (into release/)
+npm run dist       # macOS app, .zip and .dmg (into release/), no third-party packager
+npm ci --prefix build/win-linux && npm run dist:win-linux   # Windows / Linux installers
 ```
 
 Pages are rendered by Chromium (through Electron); this project is the shell and the features around it.

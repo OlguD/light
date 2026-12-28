@@ -28,6 +28,12 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Küçük güncelleme: Light'ın kendi kodu. Electron değişmediyse kurulu Light'lar sadece bunu indirir.
+      - run: npm ci && npm run build && node build/asar.mjs release
       - name: Sürümü bul ya da oluştur, eksik sistemleri listele
         id: plan
         env:
@@ -36,7 +42,8 @@ jobs:
           TAG="v$(node -p "require('./package.json').version")"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --target "$GITHUB_SHA" --title "Light ${TAG#v}" \
-              --notes "Installers are below. The macOS build is not signed yet: on first launch open System Settings › Privacy & Security and click Open Anyway."
+              --notes "Installers are below. The macOS build is not signed yet: on first launch open System Settings › Privacy & Security and click Open Anyway." \
+              release/light-app.asar release/light-app.json
           fi
           ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
           M=()
@@ -63,8 +70,17 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Derle ve yükle
-        run: npm run release
+      - name: Derle ve yükle (macOS)
+        if: runner.os == 'macOS'
+        run: npm run dist -- --yukle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Windows ve Linux kurucuları için electron-builder; kendi kilit dosyasıyla sadece burada kurulur
+      - name: Derle ve yükle (Windows, Linux)
+        if: runner.os != 'macOS'
+        run: |
+          npm ci --prefix build/win-linux
+          npm run dist:win-linux -- --publish always
         env:
           # Yoksa electron-builder 2 saatten eski sürüme yüklemeyi sessizce atlar, gece denemesi boşa gider
           EP_GH_IGNORE_TIME: 'true'

@@ -23,6 +23,13 @@ export interface NewTabPrefs {
   hidden: string[] // otomatik listeden çıkarılan siteler (origin)
 }
 
+export interface DownloadPrefs {
+  parallel: number // aynı anda inen dosya
+  connections: number // dosya başına bağlantı (en fazla 6)
+  limit: number // toplam hız sınırı, KB/sn (0 = sınırsız)
+  sort: boolean // türe göre alt klasörlere ayır
+}
+
 export interface Settings {
   newTab: NewTabPrefs
   layout: Layout
@@ -31,6 +38,7 @@ export interface Settings {
   sleepMinutes: number // kullanılmayan sekme kaç dakika sonra uyusun (0 = kapalı)
   devMode: boolean // ortam geçişi ve geliştirici araçları görünsün mü
   vpn: { enabled: boolean; provider: VpnProvider; custom: string } // custom: kendi proxy adresi
+  downloads: DownloadPrefs
   torLevel: TorLevel // Tor penceresinin güvenlik seviyesi
 }
 
@@ -44,6 +52,7 @@ const DEFAULTS: Settings = {
   sleepMinutes: 30,
   devMode: false,
   vpn: { enabled: false, provider: 'warp', custom: '' },
+  downloads: { parallel: 3, connections: 6, limit: 0, sort: false },
   torLevel: 'standard',
 }
 
@@ -55,7 +64,7 @@ export function getSettings(): Settings {
   if (cache) return cache
   try {
     const saved = JSON.parse(fs.readFileSync(file(), 'utf8'))
-    cache = { ...DEFAULTS, ...saved, newTab: { ...DEFAULTS.newTab, ...saved.newTab } }
+    cache = { ...DEFAULTS, ...saved, newTab: { ...DEFAULTS.newTab, ...saved.newTab }, downloads: { ...DEFAULTS.downloads, ...saved.downloads } }
   } catch {
     cache = { ...DEFAULTS }
   }

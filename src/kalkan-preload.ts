@@ -77,3 +77,6 @@ function start() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
 else start()
+
+// Bazı siteler sağ tıkı kapatır. ⇧ + sağ tıkta olay sayfaya hiç ulaşmaz, Light'ın menüsü açılır.
+window.addEventListener('contextmenu', (e) => e.shiftKey && e.stopImmediatePropagation(), true)

@@ -40,6 +40,7 @@ const api: BrowserAPI = {
   pageInfo: () => ipcRenderer.invoke('info:get'),
   downloads: () => ipcRenderer.invoke('dl:list'),
   downloadAction: (id, action) => ipcRenderer.send('dl:action', id, action),
+  addDownloads: (urls, fromPage) => ipcRenderer.send('dl:add', urls, fromPage),
   clearDownloads: () => ipcRenderer.send('dl:clear'),
   openDownloadsFolder: () => ipcRenderer.send('dl:folder'),
   onDownloads: (cb) => {

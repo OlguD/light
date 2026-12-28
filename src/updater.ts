@@ -1,5 +1,7 @@
 // Güncellemeler: sürümler GitHub Releases'tan gelir. Dış paket yok.
-// İndirilen dosya, sürümle birlikte yayınlanan latest*.yml içindeki SHA-512 özetiyle doğrulanır.
+// Electron aynı kaldıysa sadece Light'ın kendi kodu (light-app.asar, 1 MB'tan küçük) iner ve boot.ts onu açar;
+// Electron değiştiyse sistemin tam paketi iner. İndirilen her şey sürümle yayınlanan SHA-512 özetiyle
+// doğrulanır; özeti olmayan dosya kurulmaz.
 // Windows: kurucu sessizce çalışır ve Light'ı yeniden açar.
 // Linux (AppImage): yeni dosya eskisinin yerine geçer. Linux (.deb): paket sistemin kurucusuyla açılır.
 // macOS: .zip indirilir, açılır; Light kapanınca küçük bir betik eski Light.app'in yerine yenisini koyup açar.
@@ -10,8 +12,11 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { bootFile, bootOk, newer, readBoot, writeBoot } from './bootstate'
 
 export const REPO = 'OlguD/light'
+
+const raw = require('original-fs') as typeof fs // .asar'ı klasör gibi değil, dosya olarak yazar
 
 type Notify = (text: string, action?: { label: string; run: () => void }) => void
 
@@ -28,13 +33,6 @@ export function onUpdateChange(fn: () => void) {
 function set(patch: Partial<UpdateInfo>) {
   info = { ...info, ...patch }
   listener()
-}
-
-const newer = (a: string, b: string) => {
-  const pa = a.replace(/^v/, '').split('.').map(Number)
-  const pb = b.replace(/^v/, '').split('.').map(Number)
-  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0)
-  return false
 }
 
 interface Asset {
@@ -66,10 +64,11 @@ async function expectedHash(assets: Asset[], name: string): Promise<string | nul
 }
 
 async function download(url: string, file: string, hash: string | null) {
+  if (!hash) throw new Error('Doğrulama özeti yok')
   const res = await net.fetch(url)
   if (!res.ok || !res.body) throw new Error(String(res.status))
   const sha = crypto.createHash('sha512')
-  const out = fs.createWriteStream(file)
+  const out = raw.createWriteStream(file)
   const reader = res.body.getReader()
   for (;;) {
     const { done, value } = await reader.read()
@@ -78,10 +77,35 @@ async function download(url: string, file: string, hash: string | null) {
     if (!out.write(value)) await new Promise<void>((r) => out.once('drain', () => r()))
   }
   await new Promise<void>((r, j) => out.end((err?: Error | null) => (err ? j(err) : r())))
-  if (hash && sha.digest('base64') !== hash) {
-    fs.rmSync(file, { force: true })
+  if (sha.digest('base64') !== hash) {
+    raw.rmSync(file, { force: true })
     throw new Error('Dosya bozuk indi')
   }
+}
+
+// Küçük güncelleme: sadece app.asar. Uygun değilse ya da inmezse false döner, tam paket denenir.
+async function smallUpdate(assets: Asset[], latest: string): Promise<boolean> {
+  const asset = assets.find((a) => a.name === 'light-app.asar')
+  const json = assets.find((a) => a.name === 'light-app.json')
+  if (!asset || !json || readBoot()?.bad === latest) return false
+  try {
+    const meta = await (await net.fetch(json.browser_download_url)).json()
+    if (meta.version !== latest || meta.electron !== process.versions.electron || typeof meta.sha512 !== 'string') return false
+    set({ status: 'downloading' })
+    const name = `light-${latest.replace(/[^\w.-]/g, '')}.asar`
+    fs.mkdirSync(path.dirname(bootFile(name)), { recursive: true })
+    await download(asset.browser_download_url, bootFile(name) + '.yeni', meta.sha512)
+    raw.renameSync(bootFile(name) + '.yeni', bootFile(name))
+    writeBoot({ version: latest, electron: meta.electron, file: name, sha512: meta.sha512, tries: 0 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+function restart() {
+  app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : undefined)
+  app.quit()
 }
 
 async function check(manual: boolean) {
@@ -96,12 +120,24 @@ async function check(manual: boolean) {
     const release = await res.json()
     const latest = String(release.tag_name ?? '').replace(/^v/, '')
     const asset = pickAsset(release.assets ?? [])
-    if (!latest || !newer(latest, app.getVersion()) || !asset) {
+    if (!latest || !newer(latest, app.getVersion())) {
       set({ status: 'current', latest })
       if (manual) notify(`Light güncel (${app.getVersion()})`)
       return
     }
     set({ status: 'available', latest })
+    if (await smallUpdate(release.assets ?? [], latest)) {
+      ready = restart
+      set({ status: 'downloaded' })
+      notify(`Light ${latest} hazır`, { label: 'Yeniden başlat', run: ready })
+      return
+    }
+    // Sürüm yeni çıktı, bu sistemin paketi daha yüklenmedi: sonraki denetimde bakılır
+    if (!asset) {
+      set({ status: 'current' })
+      if (manual) notify(`Light ${latest} hazırlanıyor, biraz sonra tekrar dene`)
+      return
+    }
     const hash = await expectedHash(release.assets, asset.name)
 
     // .deb: kullanıcı kurar; diğerleri: arka planda indir, yeniden başlatınca kur
@@ -206,6 +242,7 @@ function installAndRestart(file: string) {
 
 export function startUpdates(fn: Notify) {
   notify = fn
+  bootOk()
   if (!app.isPackaged) return // geliştirme sırasında (npm start) güncelleme yok
   setTimeout(() => check(false), 15_000)
   setInterval(() => check(false), 6 * 60 * 60 * 1000)

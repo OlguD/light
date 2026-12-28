@@ -68,6 +68,8 @@ interface UIState {
   update: UpdateInfo
   sleepMinutes: number
   sleepingCount: number
+  downloads: { parallel: number; connections: number; limit: number; sort: boolean }
+  media: MediaInfo[] // etkin sekmede yakalanan video ve sesler
   devMode: boolean
   vpn: VpnInfo
   tor: TorInfo | null // sadece Tor penceresinde
@@ -97,11 +99,13 @@ type ToolName =
   | 'shot-visible'
   | 'shot-full'
   | 'devtools'
+  | 'source'
   | 'incognito'
   | 'layout'
   | 'kalkan-site'
   | 'kalkan-power'
   | 'sleep'
+  | 'dl-set'
   | 'reopen'
   | 'dev-mode'
   | 'vpn-power'
@@ -157,7 +161,8 @@ interface BrowserAPI {
   writeStore(kind: 'cookies' | 'local' | 'session', action: 'set' | 'remove' | 'clear', key?: string, value?: string): Promise<void>
   pageInfo(): Promise<PageInfo | null>
   downloads(): Promise<DownloadInfo[]>
-  downloadAction(id: number, action: 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove' | 'retry'): void
+  downloadAction(id: number, action: 'pause' | 'resume' | 'start' | 'cancel' | 'open' | 'show' | 'remove' | 'retry'): void
+  addDownloads(urls: string[], fromPage: boolean): void
   clearDownloads(): void
   openDownloadsFolder(): void
   onDownloads(cb: (list: DownloadInfo[]) => void): void
@@ -214,15 +219,23 @@ interface PageInfo {
   headers: Record<string, string>
 }
 
+interface MediaInfo {
+  url: string
+  name: string
+  size: number // 0: bilinmiyor
+}
+
 interface DownloadInfo {
   id: number
   name: string
   url: string
   total: number
   received: number
-  state: 'progress' | 'paused' | 'done' | 'failed' | 'canceled'
+  state: 'progress' | 'queued' | 'paused' | 'done' | 'failed' | 'canceled'
   error: string
   speed: number // bayt/sn
   connections: number
   exists: boolean
+  finished: number
+  parts: { from: number; to: number; done: number; live: boolean }[] // parça haritası
 }

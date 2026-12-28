@@ -19,9 +19,10 @@ import {
   vaultAvailable,
 } from './passwords'
 import { enableKalkan, onBlockedChange, setKalkanEnabled, startKalkan, toggleKalkanForSite } from './adblock'
+import { mediaOf, onMediaChange, watchMedia } from './media'
 import { flushHistory, suggest } from './history'
 import { buildMenu } from './menu'
-import { clearFinished, downloadAction, downloadList, handleWillDownload, openDownloadsFolder, setDefaultSession, startDownloads } from './downloads'
+import { addDownload, clearFinished, downloadAction, downloadList, handleWillDownload, openDownloadsFolder, overallProgress, pump, setDefaultSession, startDownloads } from './downloads'
 import { pageInfo, pageSummary, readStore, StoreKind, toggleInspect, writeStore } from './design'
 import { loadSession, saveSession, SavedWindow } from './restore'
 import { applyTorLevel, createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
@@ -65,8 +66,9 @@ const watched = new WeakSet<Session>()
 function watchDownloads(ses: Session, persist: boolean) {
   if (watched.has(ses)) return
   watched.add(ses)
+  watchMedia(ses)
   ses.on('will-download', (e, item, wc) => {
-    handleWillDownload(ses, e, item, persist)
+    handleWillDownload(ses, e, item, persist, wc?.getURL())
     // İlk indirmede panel kendiliğinden açılsın; sonra araç çubuğundaki düğmeden izlenir
     const win = windows.find((w) => wc && w.owns(wc.id)) ?? focused()
     win?.command({ type: 'downloads', auto: true })
@@ -146,12 +148,25 @@ function runTool(w: Win, name: ToolName, arg?: string | number) {
     case 'shot-visible': return w.screenshot(false)
     case 'shot-full': return w.screenshot(true)
     case 'devtools': return w.toggleDevTools()
+    case 'source': return w.viewSource()
     case 'incognito': return createWindow({ incognito: true })
     case 'layout': return setLayout(arg === 'top' || arg === 'side' ? arg : undefined)
     case 'reopen': return w.reopenClosed()
     case 'dev-mode':
       saveSettings({ devMode: arg === 'on' })
       return windows.forEach((x) => x.sendState())
+    case 'dl-set': {
+      const [key, value] = String(arg).split(':')
+      const d = { ...getSettings().downloads }
+      const n = Number(value)
+      if (key === 'parallel' && n >= 1 && n <= 10) d.parallel = n
+      if (key === 'connections' && n >= 1 && n <= 6) d.connections = n
+      if (key === 'limit' && n >= 0) d.limit = n
+      if (key === 'sort') d.sort = value === 'on'
+      saveSettings({ downloads: d })
+      pump()
+      return windows.forEach((x) => x.sendState())
+    }
     case 'sleep':
       saveSettings({ sleepMinutes: Number(arg) })
       return windows.forEach((x) => x.sendState())
@@ -264,6 +279,15 @@ ipcMain.handle('design:capture', (e) => winOf(e)?.captureActive() ?? null)
 ipcMain.on('design:download', fromUI((w, url: string) => w.activeContents?.downloadURL(String(url))))
 ipcMain.handle('dl:list', () => downloadList())
 ipcMain.on('dl:action', (_e, id: number, action: Parameters<typeof downloadAction>[1]) => downloadAction(Number(id), action))
+ipcMain.on('dl:add', fromUI((w, urls: unknown, fromPage: boolean) => {
+  const wc = w.activeContents
+  const media = wc ? mediaOf(wc.id) : []
+  for (const url of (Array.isArray(urls) ? urls : []).map(String).slice(0, 200)) {
+    if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) continue
+    const m = fromPage ? media.find((x) => x.url === url) : undefined
+    addDownload(w.ses, url, !w.incognito, m ? wc!.getURL() : '', m?.name)
+  }
+}))
 ipcMain.on('dl:clear', () => clearFinished())
 ipcMain.on('dl:folder', () => openDownloadsFolder())
 ipcMain.on('clip:write', (_e, text: string) => clipboard.writeText(String(text)))
@@ -408,7 +432,7 @@ ipcMain.on('env:save', (e, groups: EnvGroupData[]) => {
 
 // Kalkan bir şey engelleyince sayaç güncellensin (pencere başına en fazla 4 kez/sn).
 const pending = new Set<Win>()
-onBlockedChange((wcId) => {
+const refreshSoon = (wcId: number) => {
   const win = windows.find((w) => w.owns(wcId))
   if (!win || pending.has(win)) return
   pending.add(win)
@@ -416,12 +440,17 @@ onBlockedChange((wcId) => {
     pending.delete(win)
     if (!win.window.isDestroyed()) win.sendState()
   }, 250)
-})
+}
+onBlockedChange(refreshSoon)
+onMediaChange(refreshSoon)
 
 // ---------- Varsayılan tarayıcı: dışarıdan gelen bağlantılar ----------
 
 // Tek Light çalışsın; ikinci açılışın adresi var olan pencerede açılır.
 if (!app.requestSingleInstanceLock()) app.exit(0)
+
+// Diskteki site önbelleği en fazla 250 MB; dolunca en eskiler silinir
+app.commandLine.appendSwitch('disk-cache-size', String(250 * 1024 * 1024))
 
 const pendingLinks: string[] = []
 function openExternalLink(url: string) {
@@ -475,7 +504,14 @@ app.whenReady().then(async () => {
   const ses = normalSession()
   setDefaultSession(normalSession)
   startDownloads(
-    () => windows.forEach((w) => !w.window.isDestroyed() && w.window.webContents.send('downloads', downloadList())),
+    () => {
+      const list = downloadList()
+      for (const w of windows) {
+        if (w.window.isDestroyed()) continue
+        w.window.webContents.send('downloads', list)
+        w.window.setProgressBar(overallProgress())
+      }
+    },
     (text, file) => focused()?.toast(text, file ? { label: 'Göster', run: () => shell.showItemInFolder(file) } : undefined, 8000),
   )
   enableKalkan(ses)

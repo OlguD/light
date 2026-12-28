@@ -11,6 +11,8 @@ import path from 'node:path'
 import { kalkanState } from './adblock'
 import { errorPageCode } from './errorpage'
 import { recordIcon, recordTitle, recordVisit } from './history'
+import { addDownload } from './downloads'
+import { mediaOf } from './media'
 import { NEW_TAB, newTabData } from './newtab'
 import { recordFreed } from './stats'
 import type { SavedTab, SavedWindow } from './restore'
@@ -534,6 +536,11 @@ export class Win {
 
   // ---------- Araçlar ----------
 
+  viewSource() {
+    const url = this.activeContents?.getURL() ?? ''
+    if (/^https?:/.test(url)) this.createTab('view-source:' + url)
+  }
+
   toggleDevTools() {
     const wc = this.activeContents
     if (!wc) return
@@ -859,6 +866,8 @@ export class Win {
   }
 
   private contextMenu(wc: WebContents, params: Electron.ContextMenuParams) {
+    const save = (url: string) => addDownload(this.ses, url, !this.incognito, wc.getURL())
+    const web = (url: string) => /^https?:/.test(url)
     const items: MenuItemConstructorOptions[] = []
     const sep = () => items.length && items[items.length - 1].type !== 'separator' && items.push({ type: 'separator' })
 
@@ -868,6 +877,7 @@ export class Win {
         { label: 'Bağlantıyı yan yana aç', click: () => this.openBeside(params.linkURL) },
         { label: 'Bağlantı adresini kopyala', click: () => clipboard.writeText(params.linkURL) },
       )
+      if (web(params.linkURL)) items.push({ label: 'Bağlantıyı indir', click: () => save(params.linkURL) })
       sep()
     }
     if (params.mediaType === 'image' && params.srcURL) {
@@ -875,6 +885,11 @@ export class Win {
         { label: 'Resmi yeni sekmede aç', click: () => this.createTab(params.srcURL, { active: false }) },
         { label: 'Resim adresini kopyala', click: () => clipboard.writeText(params.srcURL) },
       )
+      if (web(params.srcURL)) items.push({ label: 'Resmi indir', click: () => save(params.srcURL) })
+      sep()
+    }
+    if ((params.mediaType === 'video' || params.mediaType === 'audio') && web(params.srcURL)) {
+      items.push({ label: params.mediaType === 'video' ? 'Videoyu indir' : 'Sesi indir', click: () => save(params.srcURL) })
       sep()
     }
     if (params.isEditable) {
@@ -906,7 +921,9 @@ export class Win {
     }
 
     const menu = Menu.buildFromTemplate(items)
-    menu.append(new MenuItem({ label: 'İncele', click: () => wc.inspectElement(params.x, params.y) }))
+    if (web(wc.getURL())) menu.append(new MenuItem({ label: 'Sayfa kaynağını göster', click: () => this.viewSource() }))
+    menu.append(new MenuItem({ label: 'Öğeyi incele', click: () => wc.inspectElement(params.x, params.y) }))
+    menu.append(new MenuItem({ label: wc.isDevToolsOpened() ? 'Geliştirici araçlarını kapat' : 'Geliştirici araçları', click: () => this.toggleDevTools() }))
     menu.popup({ window: this.window })
   }
 
@@ -968,6 +985,8 @@ export class Win {
       sleepMinutes: getSettings().sleepMinutes,
       sleepingCount: this.tabs.filter((t) => !t.view).length,
       devMode: getSettings().devMode,
+      downloads: getSettings().downloads,
+      media: mediaOf(wc?.id ?? -1),
       vpn: vpnState(),
       tor: this.tor ? torState() : null,
       torLevel: this.tor ? getSettings().torLevel : null,

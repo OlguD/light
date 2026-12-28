@@ -1,0 +1,8 @@
+{
+  "name": "light-win-linux",
+  "private": true,
+  "description": "Windows ve Linux kurucularını üreten araç; sadece GitHub Actions'ta kurulur.",
+  "devDependencies": {
+    "electron-builder": "^26.18.0"
+  }
+}
