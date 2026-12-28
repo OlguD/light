@@ -43,6 +43,22 @@ export interface PageSummary {
   images: { src: string; w: number; h: number; kind: string }[]
 }
 
+export interface PageMedia {
+  url: string
+  host: string
+  items: { kind: 'image' | 'video' | 'audio'; src: string; w: number; h: number; text: string; poster: string }[]
+}
+
+let mediaCode: string | null = null
+export async function pageMedia(wc: WebContents): Promise<PageMedia | null> {
+  mediaCode ??= ui('media-scan.js')
+  try {
+    return (await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: mediaCode }])) as PageMedia
+  } catch {
+    return null
+  }
+}
+
 export async function pageSummary(wc: WebContents): Promise<PageSummary | null> {
   summaryCode ??= ui('design-summary.js')
   try {

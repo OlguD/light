@@ -28,6 +28,7 @@ export interface DownloadPrefs {
   connections: number // dosya başına bağlantı (en fazla 6)
   limit: number // toplam hız sınırı, KB/sn (0 = sınırsız)
   sort: boolean // türe göre alt klasörlere ayır
+  video: boolean // YouTube videoları (yt-dlp) açık mı
 }
 
 export interface Settings {
@@ -52,7 +53,7 @@ const DEFAULTS: Settings = {
   sleepMinutes: 30,
   devMode: false,
   vpn: { enabled: false, provider: 'warp', custom: '' },
-  downloads: { parallel: 3, connections: 6, limit: 0, sort: false },
+  downloads: { parallel: 3, connections: 6, limit: 0, sort: false, video: false },
   torLevel: 'standard',
 }
 

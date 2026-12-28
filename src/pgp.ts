@@ -1,4 +1,4 @@
-// Küçük bir OpenPGP imza doğrulayıcı: sadece Tor paketinin imzasını kontrol etmek için.
+// Küçük bir OpenPGP imza doğrulayıcı: Tor paketinin ve yt-dlp'nin imzasını kontrol etmek için.
 // Desteklenen: v4 RSA anahtarlar, ayrık (detached) imzalar, SHA-256/384/512/224.
 // Anahtar parmak iziyle sabitlenir; imza ana anahtardan ya da ana anahtarın imzaladığı
 // (bağlama imzası doğrulanmış) bir alt anahtardan gelmelidir. Desteklenmeyen her durumda reddeder.
@@ -201,7 +201,7 @@ function trustedKeys(keyring: Buffer, fingerprint: string): Key[] {
 // Dosyanın, verilen parmak izine sahip anahtarla (ya da onun alt anahtarıyla) imzalandığını doğrular.
 export function verifyDetached(file: Buffer, signatureText: string, keyringText: string, fingerprint: string) {
   const keys = trustedKeys(dearmor(keyringText), fingerprint)
-  if (!keys.length) throw new Error('İmza anahtarı Tor ekibine ait değil')
+  if (!keys.length) throw new Error('İmza anahtarı beklenen ekibe ait değil')
   for (const pk of packets(dearmor(signatureText))) {
     if (pk.tag !== 2) continue
     const sig = readSignature(pk.body)

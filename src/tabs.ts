@@ -13,6 +13,7 @@ import { errorPageCode } from './errorpage'
 import { recordIcon, recordTitle, recordVisit } from './history'
 import { addDownload } from './downloads'
 import { mediaOf } from './media'
+import { videoToolState, youtubeVideo } from './ytdlp'
 import { NEW_TAB, newTabData } from './newtab'
 import { recordFreed } from './stats'
 import type { SavedTab, SavedWindow } from './restore'
@@ -886,6 +887,7 @@ export class Win {
         { label: 'Resim adresini kopyala', click: () => clipboard.writeText(params.srcURL) },
       )
       if (web(params.srcURL)) items.push({ label: 'Resmi indir', click: () => save(params.srcURL) })
+      if (web(wc.getURL())) items.push({ label: 'Resmi büyüterek incele', click: () => this.command({ type: 'gallery', src: params.srcURL }) })
       sep()
     }
     if ((params.mediaType === 'video' || params.mediaType === 'audio') && web(params.srcURL)) {
@@ -921,6 +923,7 @@ export class Win {
     }
 
     const menu = Menu.buildFromTemplate(items)
+    if (web(wc.getURL())) menu.append(new MenuItem({ label: 'Sayfadaki resim ve videolar', click: () => this.command({ type: 'gallery' }) }))
     if (web(wc.getURL())) menu.append(new MenuItem({ label: 'Sayfa kaynağını göster', click: () => this.viewSource() }))
     menu.append(new MenuItem({ label: 'Öğeyi incele', click: () => wc.inspectElement(params.x, params.y) }))
     menu.append(new MenuItem({ label: wc.isDevToolsOpened() ? 'Geliştirici araçlarını kapat' : 'Geliştirici araçları', click: () => this.toggleDevTools() }))
@@ -987,6 +990,8 @@ export class Win {
       devMode: getSettings().devMode,
       downloads: getSettings().downloads,
       media: mediaOf(wc?.id ?? -1),
+      video: this.tor ? '' : youtubeVideo(url),
+      videoTool: videoToolState(),
       vpn: vpnState(),
       tor: this.tor ? torState() : null,
       torLevel: this.tor ? getSettings().torLevel : null,

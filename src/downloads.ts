@@ -8,7 +8,9 @@ import { app, DownloadItem, Session, shell } from 'electron'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { mergeMp4 } from './mp4'
 import { getSettings } from './settings'
+import { fetchFormats, stopVideoProcesses } from './ytdlp'
 
 // Chromium aynı sunucuya (HTTP/1.1) en fazla 6 bağlantı açar; ayardaki üst sınır da bu yüzden 6
 const MIN_SPLIT = 1024 * 1024 // 1 MB'tan küçük parça bölünmez
@@ -41,6 +43,7 @@ interface Item {
 
   added: boolean // adresle eklendi: adı ve türü sunucudan öğrenilir
   persist: boolean // gizli pencere indirmeleri diske yazılmaz
+  video?: { formats: string[]; audio: boolean } // YouTube: yt-dlp ile iner, sonra birleştirilir
   // çalışma anı
   ses?: Session
   native?: DownloadItem
@@ -57,6 +60,15 @@ let notify: (text: string, file?: string) => void = () => {}
 
 const listFile = () => path.join(app.getPath('userData'), 'indirilenler.json')
 const partOf = (it: Item) => it.file + '.light-part'
+const videoDir = (it: Item) => it.file + '.light-video'
+
+// Yarım dosyaları sil (dosyayı yazan iş bittikten sonra)
+function dropParts(it: Item) {
+  if (!it.file || it.state === 'done') return
+  ;(it.job ?? Promise.resolve())
+    .then(() => Promise.all([fsp.rm(partOf(it), { force: true }), it.video && fsp.rm(videoDir(it), { recursive: true, force: true })]))
+    .catch(() => {})
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // ---------- Kayıt ----------
@@ -65,8 +77,8 @@ function save() {
   const keep = items
     .filter((i) => i.persist && i.state !== 'canceled')
     .slice(-200)
-    .map(({ id, url, name, file, total, received, state, error, started, finished, ranges, referrer, added, segments }) => ({
-      id, url, name, file, total, received, state, error, started, finished, ranges, referrer, added,
+    .map(({ id, url, name, file, total, received, state, error, started, finished, ranges, referrer, added, video, segments }) => ({
+      id, url, name, file, total, received, state, error, started, finished, ranges, referrer, added, video,
       segments: segments.map((s) => ({ start: s.start, pos: s.pos, end: Number.isFinite(s.end) ? s.end : -1 })),
     }))
   try {
@@ -112,6 +124,13 @@ export function startDownloads(onChange: () => void, onNotify: (text: string, fi
   } catch {}
   app.on('before-quit', () => {
     for (const i of items) if (i.state === 'progress' && !i.native) i.ctrl?.abort()
+    stopVideoProcesses()
+    // Gizli pencerenin yarım dosyaları geride kalmasın
+    for (const i of items) {
+      if (i.persist || i.native || !i.file || i.state === 'done') continue
+      fs.rmSync(partOf(i), { force: true })
+      if (i.video) fs.rmSync(videoDir(i), { recursive: true, force: true })
+    }
     save()
   })
 }
@@ -126,6 +145,11 @@ const FOLDERS: [string, RegExp][] = [
   ['Arşivler', /\.(zip|rar|7z|tar|t?gz|bz2|xz|zst)$/i],
   ['Programlar', /\.(dmg|pkg|exe|msi|deb|rpm|appimage|apk|iso)$/i],
 ]
+
+const TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/svg+xml': 'svg',
+  'video/mp4': 'mp4', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a',
+}
 
 function folderFor(name: string) {
   const sub = getSettings().downloads.sort && FOLDERS.find(([, re]) => re.test(name))?.[0]
@@ -188,7 +212,7 @@ function newItem(ses: Session, url: string, file: string, persist: boolean, page
 }
 
 // Tarayıcıların varsayılan kuralı: aynı siteye tam adres, başka siteye sadece kök adres
-function referrerFor(page: string, url: string) {
+export function referrerFor(page: string, url: string) {
   if (!/^https?:/.test(page)) return ''
   const p = new URL(page)
   const u = new URL(url)
@@ -203,6 +227,24 @@ export function addDownload(ses: Session, url: string, persist: boolean, page = 
   it.name = name || nameFromUrl(url)
   enqueue(it)
   saveSoon()
+}
+
+// YouTube videosu: adı ve boyutu baştan bilinir
+export function addVideo(ses: Session, url: string, persist: boolean, title: string, total: number, video: NonNullable<Item['video']>) {
+  const it = newItem(ses, url, uniqueFile(`${title.slice(0, 120)}.${video.audio ? 'm4a' : 'mp4'}`), persist, '')
+  Object.assign(it, { video, total })
+  enqueue(it)
+  saveSoon()
+}
+
+// VPN değişti: araç eski yoldan devam etmesin, aynı yerden yeni ayarla sürsün
+export function restartVideos() {
+  for (const it of items) {
+    if (!it.video || it.state !== 'progress') continue
+    it.ctrl?.abort()
+    enqueue(it)
+  }
+  stopVideoProcesses()
 }
 
 function nameFromUrl(url: string) {
@@ -288,9 +330,13 @@ async function probe(it: Item, signal: AbortSignal) {
   if (it.added && !disposition && /^text\/html/i.test(res.headers.get('content-type') ?? '')) throw new Error('Bu adres bir dosya değil, web sayfası')
   const range = res.headers.get('content-range')?.match(/\/(\d+)$/)
   it.ranges = res.status === 206 && !!range
+  const type = res.headers.get('content-type') ?? ''
   it.total = it.ranges ? Number(range![1]) : Number(res.headers.get('content-length')) || it.total
   if (!it.file) {
-    it.file = uniqueFile(nameFromHeader(disposition) || it.name)
+    const name = nameFromHeader(disposition) || it.name
+    const ext = TYPES[type.split(';')[0].trim().toLowerCase()]
+    // Uzantısız adresler (ör. /resim?id=5): türü sunucudan öğren
+    it.file = uniqueFile(ext && !FOLDERS.some(([, re]) => re.test(name)) ? `${name}.${ext}` : name)
     it.name = path.basename(it.file)
   }
 }
@@ -315,7 +361,30 @@ function run(it: Item) {
   push()
 }
 
+async function workVideo(it: Item, signal: AbortSignal) {
+  try {
+    it.active = 1
+    const files = await fetchFormats(it.url, it.video!.formats, videoDir(it), signal, (received) => {
+      it.received = Math.min(it.total, received)
+      sample(it)
+      push()
+      saveSoon()
+    })
+    await mergeMp4(it.video!.audio ? [{ file: files[0], kind: 'soun' }] : [{ file: files[0], kind: 'vide' }, { file: files[1], kind: 'soun' }], partOf(it), signal)
+    if (signal.aborted) return
+    await fsp.rename(partOf(it), it.file)
+    await fsp.rm(videoDir(it), { recursive: true, force: true })
+    it.total = it.received = (await fsp.stat(it.file)).size
+    finish(it, 'done')
+  } catch (err) {
+    if (!signal.aborted) finish(it, 'failed', (err as Error).message)
+  } finally {
+    it.active = 0
+  }
+}
+
 async function work(it: Item, ctrl: AbortController) {
+  if (it.video) return workVideo(it, ctrl.signal)
   const { signal } = ctrl
   let fh: fsp.FileHandle | undefined
   let stopped = false // kullanıcı durdurdu mu (hata yüzünden kesmekten ayrı)
@@ -486,21 +555,25 @@ export function downloadAction(id: number, action: 'pause' | 'resume' | 'start' 
     if (it.native) it.native.cancel()
     else {
       it.ctrl?.abort()
-      const part = it.file && partOf(it)
-      if (part) (it.job ?? Promise.resolve()).then(() => fsp.rm(part, { force: true })).catch(() => {})
+      dropParts(it)
       finish(it, 'canceled')
     }
   }
   if (action === 'open' && it.state === 'done') shell.openPath(it.file)
   if (action === 'show') fs.existsSync(it.file) ? shell.showItemInFolder(it.file) : shell.openPath(app.getPath('downloads'))
-  if (action === 'remove' && it.state !== 'progress') items = items.filter((i) => i !== it)
+  if (action === 'remove' && it.state !== 'progress') {
+    dropParts(it)
+    items = items.filter((i) => i !== it)
+  }
   pump() // boşalan yeri sıradaki alsın
   push()
   save()
 }
 
 export function clearFinished() {
-  items = items.filter((i) => ['progress', 'queued', 'paused'].includes(i.state))
+  const keep = (i: Item) => ['progress', 'queued', 'paused'].includes(i.state)
+  items.filter((i) => !keep(i)).forEach(dropParts)
+  items = items.filter(keep)
   push()
   save()
 }

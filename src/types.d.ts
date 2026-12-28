@@ -68,7 +68,9 @@ interface UIState {
   update: UpdateInfo
   sleepMinutes: number
   sleepingCount: number
-  downloads: { parallel: number; connections: number; limit: number; sort: boolean }
+  downloads: { parallel: number; connections: number; limit: number; sort: boolean; video: boolean }
+  video: string // etkin sekme YouTube videosuysa adresi (Tor'da hep boş)
+  videoTool: VideoToolInfo
   media: MediaInfo[] // etkin sekmede yakalanan video ve sesler
   devMode: boolean
   vpn: VpnInfo
@@ -87,7 +89,7 @@ interface EnvGroupData {
 }
 
 // Ana süreçten arayüze gelen komutlar
-type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' } | { type: 'picker' } | { type: 'design' } | { type: 'convert' } | { type: 'storage' } | { type: 'info' } | { type: 'downloads'; auto?: boolean }
+type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' } | { type: 'picker' } | { type: 'design' } | { type: 'convert' } | { type: 'storage' } | { type: 'info' } | { type: 'gallery'; src?: string } | { type: 'downloads'; auto?: boolean }
 
 type ToolName =
   | 'inspect'
@@ -106,6 +108,7 @@ type ToolName =
   | 'kalkan-power'
   | 'sleep'
   | 'dl-set'
+  | 'video-tool'
   | 'reopen'
   | 'dev-mode'
   | 'vpn-power'
@@ -164,6 +167,10 @@ interface BrowserAPI {
   downloadAction(id: number, action: 'pause' | 'resume' | 'start' | 'cancel' | 'open' | 'show' | 'remove' | 'retry'): void
   addDownloads(urls: string[], fromPage: boolean): void
   clearDownloads(): void
+  videoDetails(url: string): Promise<{ title: string; duration: number; options: VideoChoice[] } | { error: string }>
+  downloadVideo(url: string, option: string): void
+  gallery(): Promise<GalleryData | null>
+  downloadMedia(urls: string[]): void
   openDownloadsFolder(): void
   onDownloads(cb: (list: DownloadInfo[]) => void): void
   onCommand(cb: (cmd: UICommand) => void): void
@@ -205,7 +212,7 @@ interface PageSummary {
   host: string
   colors: { hex: string; kinds: string[] }[]
   fonts: { family: string; stack: string; weights: number[]; sizes: number[]; web: boolean }[]
-  images: { src: string; w: number; h: number; kind: string }[]
+  images: { src: string; view: string; w: number; h: number; kind: string }[]
 }
 
 interface PageInfo {
@@ -217,6 +224,37 @@ interface PageInfo {
   tech: { name: string; kind: string }[]
   speed: { ttfb: number; dom: number; load: number; requests: number; bytes: number } | null
   headers: Record<string, string>
+}
+
+interface VideoToolInfo {
+  enabled: boolean
+  status: 'off' | 'downloading' | 'ready' | 'error'
+  progress: number
+  step: string
+  error: string
+}
+
+interface VideoChoice {
+  id: string
+  label: string
+  size: number
+  audio: boolean
+  note: string
+}
+
+interface GalleryItem {
+  kind: 'image' | 'video' | 'audio'
+  src: string // boş: parça parça gelen yayın, dosya değil
+  view: string // arayüzde gösterilecek adres (sayfanın oturumundan geçer)
+  name: string
+  w: number
+  h: number
+  poster: string
+}
+
+interface GalleryData {
+  host: string
+  items: GalleryItem[]
 }
 
 interface MediaInfo {

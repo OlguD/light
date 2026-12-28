@@ -20,10 +20,12 @@ import {
 } from './passwords'
 import { enableKalkan, onBlockedChange, setKalkanEnabled, startKalkan, toggleKalkanForSite } from './adblock'
 import { mediaOf, onMediaChange, watchMedia } from './media'
+import { forgetPreviews, previewUrls, registerPreviewScheme, servePreviews } from './preview'
+import { onVideoToolChange, prepareVideoTool, removeVideoTool, videoDetails, youtubeVideo } from './ytdlp'
 import { flushHistory, suggest } from './history'
 import { buildMenu } from './menu'
-import { addDownload, clearFinished, downloadAction, downloadList, handleWillDownload, openDownloadsFolder, overallProgress, pump, setDefaultSession, startDownloads } from './downloads'
-import { pageInfo, pageSummary, readStore, StoreKind, toggleInspect, writeStore } from './design'
+import { addDownload, addVideo, clearFinished, downloadAction, downloadList, handleWillDownload, openDownloadsFolder, overallProgress, pump, restartVideos, setDefaultSession, startDownloads } from './downloads'
+import { pageInfo, pageMedia, pageSummary, readStore, StoreKind, toggleInspect, writeStore } from './design'
 import { loadSession, saveSession, SavedWindow } from './restore'
 import { applyTorLevel, createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
 import { getSettings, Layout, saveSettings } from './settings'
@@ -38,6 +40,7 @@ const windows: Win[] = []
 let started = false // pencereler açılmaya hazır
 let restoring = true // açılışta oturum geri gelene kadar kaydetme
 let quitting = false
+registerPreviewScheme()
 
 function focused(): Win | undefined {
   return windows.find((w) => w.window.isFocused()) ?? windows[windows.length - 1]
@@ -105,6 +108,7 @@ function createWindow(opts: { incognito?: boolean; tor?: boolean; url?: string; 
     windows.splice(windows.indexOf(win), 1)
     if (incognito) {
       forgetVpnSession(ses)
+      forgetPreviews(ses)
       wipeSession(ses)
     }
     if (tor && torWindows().length === 0) stopTor() // son Tor penceresi kapandı
@@ -132,6 +136,12 @@ function setLayout(layout?: Layout) {
   const next = layout ?? (getSettings().layout === 'top' ? 'side' : 'top')
   saveSettings({ layout: next })
   windows.forEach((w) => w.setLayout(next))
+}
+
+function changeVpn(patch: Parameters<typeof setVpn>[0]) {
+  const done = setVpn(patch)
+  restartVideos()
+  return done
 }
 
 function runTool(w: Win, name: ToolName, arg?: string | number) {
@@ -167,6 +177,17 @@ function runTool(w: Win, name: ToolName, arg?: string | number) {
       pump()
       return windows.forEach((x) => x.sendState())
     }
+    case 'video-tool': {
+      const on = arg === 'on'
+      if (on && w.tor) return
+      saveSettings({ downloads: { ...getSettings().downloads, video: on } })
+      if (on) prepareVideoTool(w.ses).catch(() => {})
+      else {
+        removeVideoTool()
+        restartVideos()
+      }
+      return windows.forEach((x) => x.sendState())
+    }
     case 'sleep':
       saveSettings({ sleepMinutes: Number(arg) })
       return windows.forEach((x) => x.sendState())
@@ -174,9 +195,9 @@ function runTool(w: Win, name: ToolName, arg?: string | number) {
       setKalkanEnabled(arg === 'on')
       windows.forEach((x) => x.sendState())
       return w.activeContents?.reload()
-    case 'vpn-power': return setVpn({ enabled: arg === 'on' })
-    case 'vpn-provider': return setVpn({ provider: arg === 'custom' ? 'custom' : 'warp' })
-    case 'vpn-custom': return setVpn({ custom: String(arg ?? '') })
+    case 'vpn-power': return changeVpn({ enabled: arg === 'on' })
+    case 'vpn-provider': return changeVpn({ provider: arg === 'custom' ? 'custom' : 'warp' })
+    case 'vpn-custom': return changeVpn({ custom: String(arg ?? '') })
     case 'vpn-check': return checkVpn()
     case 'tor-window': return createWindow({ tor: true })
     case 'tor-level': {
@@ -259,10 +280,65 @@ ipcMain.handle('overlay:open', (e, sharp: boolean) => winOf(e)?.openOverlay(!!sh
 ipcMain.on('overlay:show', fromUI((w) => w.showOverlay()))
 ipcMain.on('overlay:close', fromUI((w) => w.closeOverlay()))
 ipcMain.on('tool', fromUI((w, name: ToolName, arg?: string | number) => runTool(w, name, arg)))
-ipcMain.handle('design:summary', (e) => {
-  const wc = winOf(e)?.activeContents
-  return wc && /^(https?|file):/.test(wc.getURL()) ? pageSummary(wc) : null
+ipcMain.handle('design:summary', async (e) => {
+  const w = winOf(e)
+  const wc = w?.activeContents
+  const data = wc && /^(https?|file):/.test(wc.getURL()) ? await pageSummary(wc) : null
+  if (!w || !data) return null
+  const views = previewUrls(w.ses, data.url, data.images.map((i) => i.src))
+  return { ...data, images: data.images.map((im, i) => ({ ...im, view: views[i] })) }
 })
+// Sayfadaki resim ve videolar: taranan öğeler + ağdan yakalanan medya dosyaları
+ipcMain.handle('gallery:get', async (e): Promise<GalleryData | null> => {
+  const w = winOf(e)
+  const wc = w?.activeContents
+  const data = wc && /^(https?|file):/.test(wc.getURL()) ? await pageMedia(wc) : null
+  if (!w || !wc || !data) return null
+  const found = data.items.filter((i) => i.src || i.kind === 'video')
+  for (const m of mediaOf(wc.id)) {
+    if (found.some((i) => i.src === m.url)) continue
+    found.unshift({ kind: /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus)$/i.test(m.name) ? 'audio' : 'video', src: m.url, w: 0, h: 0, text: m.name, poster: '' })
+  }
+  const views = previewUrls(w.ses, data.url, found.flatMap((i) => [i.src, i.poster]))
+  return {
+    host: data.host || data.url,
+    items: found.map((i, k) => ({ kind: i.kind, src: i.src, w: i.w, h: i.h, name: mediaName(i.src) || i.text, view: views[k * 2], poster: views[k * 2 + 1] })),
+  }
+})
+function mediaName(src: string) {
+  if (!/^https?:/.test(src)) return ''
+  try {
+    return decodeURIComponent(new URL(src).pathname.split('/').pop() ?? '')
+  } catch {
+    return ''
+  }
+}
+ipcMain.on('gallery:download', fromUI((w, urls: unknown) => {
+  const wc = w.activeContents
+  for (const url of (Array.isArray(urls) ? urls : []).map(String).slice(0, 400)) {
+    if (/^https?:\/\//i.test(url) && URL.canParse(url)) addDownload(w.ses, url, !w.incognito, wc?.getURL() ?? '', wc ? mediaOf(wc.id).find((m) => m.url === url)?.name : undefined)
+    else if (/^data:image\//i.test(url)) wc?.downloadURL(url)
+  }
+}))
+ipcMain.handle('video:details', async (e, page: string) => {
+  const w = winOf(e)
+  const url = youtubeVideo(String(page))
+  if (!w || w.tor || !url || !getSettings().downloads.video) return { error: 'Bu sayfadaki video indirilemez' }
+  try {
+    const d = await videoDetails(w.ses, url)
+    return { title: d.title, duration: d.duration, options: d.options.map(({ formats: _f, ...o }) => o) }
+  } catch (err) {
+    return { error: (err as Error).message }
+  }
+})
+ipcMain.on('video:get', fromUI((w, page: string, option: string) => {
+  const url = youtubeVideo(String(page))
+  if (w.tor || !url || !getSettings().downloads.video) return
+  videoDetails(w.ses, url).then((d) => {
+    const o = d.options.find((x) => x.id === option)
+    if (o) addVideo(w.ses, url, !w.incognito, d.title, o.size, { formats: o.formats, audio: o.audio })
+  }).catch((err) => w.toast((err as Error).message))
+}))
 ipcMain.handle('store:read', (e, kind: StoreKind) => {
   const wc = winOf(e)?.activeContents
   return wc ? readStore(wc, kind) : null
@@ -443,6 +519,7 @@ const refreshSoon = (wcId: number) => {
 }
 onBlockedChange(refreshSoon)
 onMediaChange(refreshSoon)
+onVideoToolChange(() => windows.forEach((w) => !w.window.isDestroyed() && w.sendState()))
 
 // ---------- Varsayılan tarayıcı: dışarıdan gelen bağlantılar ----------
 
@@ -503,6 +580,7 @@ function makeDefaultBrowser(w: Win) {
 app.whenReady().then(async () => {
   const ses = normalSession()
   setDefaultSession(normalSession)
+  servePreviews(ses)
   startDownloads(
     () => {
       const list = downloadList()

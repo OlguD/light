@@ -27,6 +27,7 @@ const pickerEl = $('#picker')
 const storePanel = $('#store')
 const infoPanel = $('#info')
 const dlPanel = $('#dl')
+const galleryPanel = $('#gallery')
 
 body.classList.toggle('mac', api.platform === 'darwin')
 body.classList.toggle('incognito', api.incognito)
@@ -280,7 +281,8 @@ function hidePalette() {
 
 function hidePanels() {
   hidePalette()
-  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel, designPanel, convPanel, pickerEl, storePanel, infoPanel, dlPanel]) p.hidden = true
+  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel, designPanel, convPanel, pickerEl, storePanel, infoPanel, dlPanel, galleryPanel]) p.hidden = true
+  if (galleryItems.length) closeGallery()
   body.classList.remove('picking')
   pick = null
 }
@@ -567,6 +569,14 @@ function renderSettings() {
 
   setSwitch('#set-dev', s.devMode)
   setSwitch('#set-dl-sort', s.downloads.sort)
+  setSwitch('#set-video', s.videoTool.enabled)
+  $('#set-video-desc').textContent = !s.videoTool.enabled
+    ? 'Kapalı. Açınca yt-dlp adlı açık kaynak araç iner. Kendi videoların ve indirme iznin olanlar için kullan.'
+    : s.videoTool.status === 'downloading'
+      ? s.videoTool.step
+      : s.videoTool.status === 'error'
+        ? `Kurulamadı: ${s.videoTool.error}`
+        : 'Açık. Video sayfasında indirme düğmesine bas. Kapatınca araç bilgisayarından silinir.'
   for (const b of Array.from(settingsPanel.querySelectorAll<HTMLButtonElement>('.dl-seg button'))) {
     const on = Number(b.dataset.arg) === s.downloads[b.parentElement!.dataset.key as 'parallel' | 'connections' | 'limit']
     b.classList.toggle('on', on)
@@ -593,6 +603,7 @@ $('#settings-close').onclick = closeOverlay
 $('#set-default').onclick = () => api.tool('default-browser')
 $('#set-update').onclick = () => api.tool('update')
 $('#set-kalkan').onclick = () => api.tool('kalkan-power', state!.kalkan.enabled ? 'off' : 'on')
+$('#set-video').onclick = () => api.tool('video-tool', state!.videoTool.enabled ? 'off' : 'on')
 $('#set-dl-sort').onclick = () => api.tool('dl-set', `sort:${state!.downloads.sort ? 'off' : 'on'}`)
 for (const b of Array.from(settingsPanel.querySelectorAll<HTMLButtonElement>('.dl-seg button')))
   b.onclick = () => api.tool('dl-set', `${b.parentElement!.dataset.key}:${b.dataset.arg}`)
@@ -1306,7 +1317,7 @@ document.addEventListener('click', (e) => {
   if (b.dataset.open === 'vpn') openVpn()
   if (b.dataset.open === 'settings') openSettings()
   if (b.dataset.open === 'settings-dev') openSettings('dev')
-  const tool = { picker: openPicker, design: openDesign, convert: openConvert, storage: () => openStorage(), info: openInfo }[b.dataset.open ?? '']
+  const tool = { picker: openPicker, design: openDesign, convert: openConvert, storage: () => openStorage(), info: openInfo, gallery: () => openGallery() }[b.dataset.open ?? '']
   if (tool) openToolPanel(tool)
 })
 
@@ -1538,7 +1549,7 @@ async function openDesign() {
     })
     .join('')
   const images = data.images
-    .map((im) => `<button class="img-tile" data-src="${esc(im.src)}" title="İndir"><span class="thumb"><img src="${esc(im.src)}" loading="lazy" alt="" /></span><span>${im.kind === 'svg' ? 'SVG' : im.w && im.h ? `${im.w} × ${im.h}` : im.kind === 'icon' ? 'Simge' : 'Görsel'}</span></button>`)
+    .map((im) => `<button class="img-tile" data-src="${esc(im.src)}" title="İndir"><span class="thumb"><img src="${esc(im.view)}" loading="lazy" alt="" /></span><span>${im.kind === 'svg' ? 'SVG' : im.w && im.h ? `${im.w} × ${im.h}` : im.kind === 'icon' ? 'Simge' : 'Görsel'}</span></button>`)
     .join('')
   box.innerHTML = `
     <div class="sec">Renkler <span class="dim">${data.colors.length}</span></div>
@@ -1564,6 +1575,220 @@ designPanel.addEventListener('click', (e) => {
     showToast('Görsel İndirilenler’e kaydediliyor', undefined, 2500)
   }
 })
+
+// ---------- Sayfadaki resim ve videolar ----------
+
+let galleryItems: GalleryItem[] = []
+let galleryShown: number[] = [] // süzgeçten geçenlerin sırası
+let galleryKind: 'all' | 'image' | 'video' = 'all'
+let gallerySmall = false
+let galleryAt = -1 // büyütülen öğe
+const galleryPicked = new Set<number>()
+
+async function openGallery(src?: string) {
+  hidePanels()
+  const data = await api.gallery() // sayfa gizlenmeden önce okunur
+  if (!(await openOverlay())) return
+  galleryItems = data?.items ?? []
+  galleryPicked.clear()
+  galleryKind = 'all'
+  gallerySmall = false
+  $('#ga-host').textContent = data ? data.host : ''
+  renderGallery(!data)
+  galleryPanel.hidden = false
+  const at = src ? galleryItems.findIndex((i) => i.src === src) : -1
+  if (src) showMedia(at >= 0 ? at : galleryShown[0] ?? -1)
+  else $('#ga-close').focus()
+}
+
+// Panel kapanınca videolar sussun, resimler bellekten çıksın
+function closeGallery() {
+  galleryItems = []
+  galleryAt = -1
+  $('#ga-view').hidden = true
+  $('#gv-stage').replaceChildren()
+  $('#ga-grid').replaceChildren()
+}
+
+const isSmall = (i: GalleryItem) => i.kind === 'image' && i.w > 0 && i.h > 0 && Math.max(i.w, i.h) < 80
+const kindOf = (i: GalleryItem) => (i.kind === 'image' ? 'image' : 'video')
+
+function renderGallery(unreadable = false) {
+  const base = galleryItems.map((_, k) => k).filter((k) => gallerySmall || !isSmall(galleryItems[k]))
+  const count = (k: string) => base.filter((i) => kindOf(galleryItems[i]) === k).length
+  galleryShown = base.filter((i) => galleryKind === 'all' || kindOf(galleryItems[i]) === galleryKind)
+  $('#ga-filter').innerHTML = ([['all', 'Hepsi', base.length], ['image', 'Resimler', count('image')], ['video', 'Videolar', count('video')]] as const)
+    .map(([k, label, n]) => `<button data-k="${k}" class="${k === galleryKind ? 'on' : ''}" aria-pressed="${k === galleryKind}">${label} ${n}</button>`)
+    .join('')
+  const small = galleryItems.filter(isSmall).length
+  $('#ga-small').hidden = !small
+  $('#ga-small').textContent = `Küçükler ${small}`
+  $('#ga-small').classList.toggle('on', gallerySmall)
+  $('#ga-small').setAttribute('aria-pressed', String(gallerySmall))
+  const grid = $('#ga-grid')
+  grid.scrollTop = 0
+  grid.innerHTML = galleryShown.length
+    ? galleryShown
+        .map((k) => {
+          const i = galleryItems[k]
+          const img = i.kind === 'image' ? i.view : i.poster
+          const size = i.w && i.h ? `${i.w} × ${i.h}` : i.kind === 'image' ? 'Resim' : i.kind === 'audio' ? 'Ses' : 'Video'
+          return `<div class="ga-item ${i.kind}" data-k="${k}"><button class="ga-open" aria-label="${esc(i.name || size)}, büyüt">${img ? `<img src="${esc(img)}" loading="lazy" decoding="async" alt="" />` : i.kind === 'video' && i.view ? `<video src="${esc(i.view)}" preload="metadata" muted tabindex="-1"></video>` : ''}${i.kind === 'image' ? '' : '<i class="ga-play"><svg viewBox="0 0 16 16"><path d="M5.500 3.500v9l7-4.500z" /></svg></i>'}</button>${
+            i.src ? `<button class="ga-check" role="checkbox" aria-checked="${galleryPicked.has(k)}" aria-label="${esc(i.name || size)} seç"><svg viewBox="0 0 16 16"><path d="m4 8.400 2.700 2.700L12 5.600" /></svg></button>` : ''
+          }<span title="${esc(i.name)}">${esc(i.name || size)}</span><em>${size}</em></div>`
+        })
+        .join('')
+    : `<p class="empty">${unreadable ? 'Bu sayfa okunamadı. Galeri sadece web sayfalarında çalışır.' : 'Burada gösterilecek bir şey yok. Sayfayı biraz aşağı kaydırıp tekrar açmayı dene.'}</p>`
+  // Açılmayan resimler listede boş kutu bırakmasın
+  grid.querySelectorAll('img').forEach((img) => (img.onerror = () => img.closest('.ga-item')!.classList.add('broken')))
+  updatePicked()
+}
+
+const pickable = () => galleryShown.filter((k) => galleryItems[k].src)
+function updatePicked() {
+  const all = pickable()
+  const n = galleryPicked.size
+  $('#ga-count').textContent = n ? `${n} öğe seçili` : 'Büyütmek için tıkla, indirmek için seç'
+  $<HTMLButtonElement>('#ga-get').disabled = !n
+  $('#ga-get').textContent = n > 1 ? `${n} öğeyi indir` : 'İndir'
+  $<HTMLButtonElement>('#ga-all').disabled = !all.length
+  $('#ga-all').textContent = all.length && all.every((k) => galleryPicked.has(k)) ? 'Seçimi kaldır' : 'Tümünü seç'
+  $('#ga-grid').querySelectorAll<HTMLElement>('.ga-item').forEach((el) => {
+    const on = galleryPicked.has(Number(el.dataset.k))
+    el.classList.toggle('picked', on)
+    el.querySelector('.ga-check')?.setAttribute('aria-checked', String(on))
+  })
+}
+
+function getMedia(keys: number[]) {
+  api.downloadMedia(keys.map((k) => galleryItems[k].src))
+  showToast(keys.length > 1 ? `${keys.length} dosya indiriliyor` : 'İndirme başladı', undefined, 2500)
+}
+
+function showMedia(k: number) {
+  const i = galleryItems[k]
+  if (!i) return
+  galleryAt = k
+  const stage = $('#gv-stage')
+  stage.className = ''
+  const info = (w: number, h: number) => ($('#gv-info').textContent = [w && h ? `${w} × ${h}` : '', `${galleryShown.indexOf(k) + 1} / ${galleryShown.length}`].filter(Boolean).join(' · '))
+  info(i.w, i.h)
+  $('#gv-name').textContent = i.name || (i.kind === 'image' ? 'Resim' : 'Video')
+  for (const id of ['#gv-copy', '#gv-open', '#gv-get']) $(id).hidden = !i.src || (id !== '#gv-get' && i.src.startsWith('data:'))
+  if (i.kind === 'image') {
+    const img = new Image()
+    img.alt = i.name
+    img.draggable = false
+    img.onload = () => {
+      // SVG gibi boyutu belli olmayanlar da görünür büyüklükte açılsın
+      if (galleryAt === k) info(img.naturalWidth || i.w, img.naturalHeight || i.h)
+      stage.classList.toggle('can-zoom', img.naturalWidth > stage.clientWidth || img.naturalHeight > stage.clientHeight)
+    }
+    img.onerror = () => galleryAt === k && (stage.innerHTML = '<p class="empty">Bu resim açılamadı.</p>')
+    img.src = i.view
+    stage.replaceChildren(img)
+  } else if (i.view) {
+    const v = document.createElement(i.kind)
+    v.controls = true
+    v.autoplay = true
+    if (i.poster && v instanceof HTMLVideoElement) v.poster = i.poster
+    v.onerror = () => galleryAt === k && (stage.innerHTML = '<p class="empty">Bu medya burada oynatılamıyor. İndirip açabilirsin.</p>')
+    v.src = i.view
+    stage.replaceChildren(v)
+  } else {
+    stage.innerHTML = `${i.poster ? `<img src="${esc(i.poster)}" alt="" />` : ''}<p class="empty">Bu video parça parça yayınlanıyor, sayfada izleyebilirsin.${state?.video ? '<button class="chip primary" id="gv-video">İndirme seçenekleri</button>' : ' Tek dosya olarak indirilemiyor.'}</p>`
+    const b = document.getElementById('gv-video')
+    if (b) b.onclick = () => openDownloads()
+  }
+  $('#ga-view').hidden = false
+  $('#gv-back').focus()
+}
+
+function backToGrid() {
+  $('#ga-view').hidden = true
+  $('#gv-stage').replaceChildren()
+  $(`.ga-item[data-k="${galleryAt}"] .ga-open`)?.focus()
+  galleryAt = -1
+}
+function stepMedia(by: number) {
+  const n = galleryShown.length
+  if (n > 1) showMedia(galleryShown[(galleryShown.indexOf(galleryAt) + by + n) % n])
+}
+
+$('#ga-filter').addEventListener('click', (e) => {
+  const k = (e.target as HTMLElement).closest<HTMLElement>('[data-k]')?.dataset.k
+  if (!k) return
+  galleryKind = k as typeof galleryKind
+  galleryPicked.clear()
+  renderGallery()
+})
+$('#ga-small').onclick = () => {
+  gallerySmall = !gallerySmall
+  galleryPicked.clear()
+  renderGallery()
+}
+$('#ga-close').onclick = closeOverlay
+$('#ga-grid').addEventListener('click', (e) => {
+  const t = e.target as HTMLElement
+  const k = Number(t.closest<HTMLElement>('.ga-item')?.dataset.k ?? -1)
+  if (k < 0) return
+  if (t.closest('.ga-check')) {
+    if (!galleryPicked.delete(k)) galleryPicked.add(k)
+    updatePicked()
+  } else if (t.closest('.ga-open')) showMedia(k)
+})
+$('#ga-all').onclick = () => {
+  const all = pickable()
+  const clear = all.every((k) => galleryPicked.has(k))
+  galleryPicked.clear()
+  if (!clear) all.forEach((k) => galleryPicked.add(k))
+  updatePicked()
+}
+$('#ga-get').onclick = () => {
+  getMedia([...galleryPicked])
+  galleryPicked.clear()
+  updatePicked()
+}
+$('#gv-back').onclick = backToGrid
+$('#gv-prev').onclick = () => stepMedia(-1)
+$('#gv-next').onclick = () => stepMedia(1)
+$('#gv-get').onclick = () => getMedia([galleryAt])
+$('#gv-copy').onclick = () => {
+  api.copy(galleryItems[galleryAt].src)
+  showToast('Adres kopyalandı', undefined, 2500)
+}
+$('#gv-open').onclick = () => {
+  const { src } = galleryItems[galleryAt]
+  closeOverlay()
+  api.newTab(src)
+}
+// Tıklayınca gerçek boyut, tıklanan nokta yerinde kalır; yine tıklayınca sığdır
+$('#gv-stage').addEventListener('click', (e) => {
+  const stage = $('#gv-stage')
+  const img = e.target as HTMLElement
+  if (img.tagName !== 'IMG' || !(stage.classList.contains('can-zoom') || stage.classList.contains('zoom'))) return
+  const r = img.getBoundingClientRect()
+  const fx = (e.clientX - r.left) / r.width
+  const fy = (e.clientY - r.top) / r.height
+  if (!stage.classList.toggle('zoom')) return
+  stage.scrollTo(img.offsetWidth * fx - stage.clientWidth / 2, img.offsetHeight * fy - stage.clientHeight / 2)
+})
+// Esc önce büyütmeyi kapatır; oklar video denetimindeyken videoya kalır
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (galleryPanel.hidden || galleryAt < 0) return
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      e.preventDefault()
+      backToGrid()
+    }
+    if ((e.target as HTMLElement).matches('video, audio')) return
+    if (e.key === 'ArrowLeft') stepMedia(-1)
+    if (e.key === 'ArrowRight') stepMedia(1)
+  },
+  true,
+)
 
 // ---------- Dönüştürücü ----------
 
@@ -1974,6 +2199,7 @@ function renderGraph() {
 const DL_RANK: Record<DownloadInfo['state'], number> = { progress: 0, queued: 1, paused: 1, failed: 2, done: 2, canceled: 2 }
 
 function renderDownloads() {
+  renderVideo()
   renderMedia()
   const active = dlList.filter((d) => d.state === 'progress')
   const waiting = dlList.filter((d) => d.state === 'queued').length
@@ -2085,6 +2311,56 @@ function updateRow(row: HTMLElement, d: DownloadInfo) {
   part('.dl-acts').innerHTML = acts.map(([a, label]) => `<button data-a="${a}" title="${label}" aria-label="${esc(d.name)}: ${label}">${DL_ICONS[a]}</button>`).join('')
 }
 
+// YouTube videosu: önce araç açılır, sonra kaliteler listelenir
+let videoAsked = '' // kaliteleri istenen adres
+let videoData: Awaited<ReturnType<typeof api.videoDetails>> | null = null
+let videoHtml = ''
+async function askVideo(url: string) {
+  videoAsked = url
+  videoData = null
+  renderVideo()
+  const d = await api.videoDetails(url)
+  if (videoAsked !== url) return
+  videoData = d
+  if (!dlPanel.hidden) renderVideo()
+}
+function renderVideo() {
+  const url = state?.video ?? ''
+  const tool = state?.videoTool
+  const box = $('#dl-video')
+  box.hidden = !url
+  if (!url || !tool) return
+  if (videoAsked && videoAsked !== url) {
+    videoAsked = ''
+    videoData = null
+  }
+  let html = ''
+  if (!tool.enabled) html = '<p>Bu videoyu indirmek için açık kaynak yt-dlp aracı gerekiyor. Bir kez iner, istediğinde Ayarlar’dan silebilirsin. Kendi videoların ve indirme iznin olanlar için kullan.</p><button class="chip primary" data-v="on">Aracı kur</button>'
+  else if (tool.status === 'downloading') html = `<p>${esc(tool.step)}</p><div class="dv-bar${tool.progress >= 100 ? ' wait' : ''}"><i style="width:${tool.progress}%"></i></div>`
+  else if (tool.status === 'error') html = `<p>Araç kurulamadı: ${esc(tool.error)}</p><button class="chip" data-v="on">Tekrar dene</button>`
+  else if (!videoAsked) {
+    askVideo(url)
+    return
+  } else if (!videoData) html = '<p>Kaliteler alınıyor</p><div class="dv-bar wait"><i style="width:100%"></i></div>'
+  else if ('error' in videoData) html = `<p>${esc(videoData.error)}</p><button class="chip" data-v="retry">Tekrar dene</button>`
+  else
+    html = `<p class="dv-title">${esc(videoData.title)}${videoData.duration ? ` <span>${fmtTime(videoData.duration)}</span>` : ''}</p><div class="dv-opts">${videoData.options
+      .map((o) => `<button data-id="${esc(o.id)}"><b>${esc(o.label)}</b><span>${fmtSize(o.size)}${o.note ? ` · ${esc(o.note)}` : ''}</span></button>`)
+      .join('')}</div>${videoData.options.some((o) => !o.audio && o.note) ? '<p class="dv-note">AV1 kaliteleri QuickTime açmayabilir, Light ya da VLC ile izleyebilirsin.</p>' : ''}`
+  html = '<h3>Bu video</h3>' + html
+  if (html !== videoHtml) box.innerHTML = videoHtml = html
+}
+$('#dl-video').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('button')
+  if (!b || !state?.video) return
+  if (b.dataset.v === 'on') api.tool('video-tool', 'on')
+  if (b.dataset.v === 'retry') askVideo(state.video)
+  if (b.dataset.id) {
+    api.downloadVideo(state.video, b.dataset.id)
+    $('#dl-list').scrollTop = 0
+  }
+})
+
 // Etkin sayfada yakalanan video ve sesler
 let mediaHtml = ''
 function renderMedia() {
@@ -2141,8 +2417,9 @@ function updateDlButton() {
   const media = state?.media.length ?? 0
   const active = dlList.filter((d) => d.state === 'progress')
   const p = overall(active)
-  btn.hidden = !dlList.length && !media
-  btn.classList.toggle('media', media > 0)
+  const video = !!state?.video
+  btn.hidden = !dlList.length && !media && !video
+  btn.classList.toggle('media', media > 0 || video)
   btn.classList.toggle('busy', active.length > 0)
   btn.classList.toggle('unknown', active.length > 0 && !active.some((d) => d.total))
   const known = active.some((d) => d.total)
@@ -2150,6 +2427,8 @@ function updateDlButton() {
   setText($('#dl-pct'), known ? `%${Math.floor(p * 100)}` : '')
   btn.title = active.length
     ? `${active.length} dosya iniyor, ${fmtSize(active.reduce((s, d) => s + d.speed, 0))}/sn (⌥⌘L)`
+    : video
+      ? 'Bu videoyu indir (⌥⌘L)'
     : media
       ? `İndirilenler, bu sayfada ${media} video ya da ses var (⌥⌘L)`
       : 'İndirilenler (⌥⌘L)'
@@ -2204,7 +2483,9 @@ api.onToast(showToast)
 api.onState(render)
 api.onState(() => {
   updateDlButton()
-  if (!dlPanel.hidden) renderMedia()
+  if (dlPanel.hidden) return
+  renderVideo()
+  renderMedia()
 })
 api.onCommand((cmd) => {
   if (cmd.type === 'palette') openPalette(cmd.text, cmd.newTab, false, cmd.at)
@@ -2222,6 +2503,7 @@ api.onCommand((cmd) => {
   if (cmd.type === 'storage') openStorage()
   if (cmd.type === 'info') openInfo()
   if (cmd.type === 'downloads') openDownloads(cmd.auto)
+  if (cmd.type === 'gallery') openGallery(cmd.src)
 })
 
 backBtn.onclick = () => api.back()

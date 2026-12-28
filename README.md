@@ -33,7 +33,9 @@
 - **Bookmarks and import** from Chrome, Brave, Edge and Arc (bookmarks and history)
 - **Command box** (⌘K) for addresses, search, open tabs, bookmarks and history
 - **Tab sleeping**, session restore, pinned tabs, split view, tabs on top or on the side
-- **Design tools**: inspect any element (font, colors, contrast grade, spacing; click to copy clean CSS, hold ⌥ to measure the distance to the selected element), a magnified color picker, the page's palette, fonts and images, and a converter for JWT, Base64, URL, timestamps and JSON
+- **Images and videos** (⌥⌘G): everything on the page in one grid; open any of them full size, zoom, step through with the arrow keys, pick several and download them together
+- **YouTube downloads** (optional, off by default): Light fetches the open-source [yt-dlp](https://github.com/yt-dlp/yt-dlp) on first use, checks its developers' signature, and joins picture and sound itself, so ffmpeg isn't needed. Only download videos you own or have permission to save. Not available in Tor windows
+- **Design tools**: inspect any element (font, colors, contrast grade, spacing; click to copy clean CSS, hold ⌥ to measure the distance to the selected element), a magnified color picker, the page's palette and fonts, and a converter for JWT, Base64, URL, timestamps and JSON
 - **Storage and page info**: view, edit and delete a site's cookies, localStorage and sessionStorage; see the social share card, SEO checks, the site's technologies, server headers and load timings
 - **Developer mode**: switch between Local / Test / Live of the same page, JSON viewer, device preview, clear site data, full-page screenshots
 
@@ -55,6 +57,7 @@ Light is not as fingerprint-resistant as Tor Browser. For high-stakes anonymity,
 | ⌥⌘V | VPN |
 | ⌥⌘P | Passwords |
 | ⌥⌘L | Downloads |
+| ⌥⌘G | Images and videos on the page |
 | ⌘\ | Split view |
 | ⌘⇧M | Phone preview |
 | ⌘⇧S / ⌥⇧⌘S | Screenshot / full-page screenshot |
@@ -109,6 +112,6 @@ GitHub Actions creates the release, builds macOS, Windows and Linux installers a
 | `src/menu.ts`, `src/preload.ts`, `src/ui.ts`, `ui/` | Menus, bridge and the glass interface |
 | `site/` | Website (English and Turkish) |
 
-No runtime dependencies: everything above is Light's own code on top of Electron.
+No bundled runtime dependencies: everything above is Light's own code on top of Electron. Tor and yt-dlp are separate programs, downloaded only if you use them.
 
 Fonts: Space Grotesk (SIL Open Font License). World map: dotted-map (MIT).
