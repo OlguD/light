@@ -2,7 +2,7 @@
   "name": "light",
   "productName": "Light",
   "version": "0.7.0",
-  "description": "A light, fast desktop browser: extensions, private windows and developer tools, with a built-in ad blocker, VPN, Tor and password manager.",
+  "description": "A light, fast desktop browser with private windows, developer and design tools, a built-in ad blocker, VPN, Tor, password manager and download manager. No third-party runtime code.",
   "main": "dist/main.js",
   "private": true,
   "scripts": {
@@ -10,13 +10,6 @@
     "start": "tsc && electron .",
     "dist": "tsc && electron-builder",
     "release": "tsc && electron-builder --publish always"
-  },
-  "dependencies": {
-    "@ghostery/adblocker-electron": "^2.20.3",
-    "electron-chrome-extensions": "^4.10.0",
-    "electron-chrome-web-store": "^0.13.0",
-    "electron-updater": "^6.8.11",
-    "openpgp": "^6.3.3"
   },
   "devDependencies": {
     "electron": "^45.7.0",

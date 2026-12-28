@@ -19,7 +19,6 @@ import {
   vaultAvailable,
 } from './passwords'
 import { enableKalkan, onBlockedChange, setKalkanEnabled, startKalkan, toggleKalkanForSite } from './adblock'
-import { setupExtensions } from './extensions'
 import { flushHistory, suggest } from './history'
 import { buildMenu } from './menu'
 import { clearFinished, downloadAction, downloadList, handleWillDownload, openDownloadsFolder, setDefaultSession, startDownloads } from './downloads'
@@ -29,13 +28,13 @@ import { applyTorLevel, createIncognitoSession, createTorSession, normalSession,
 import { getSettings, Layout, saveSettings } from './settings'
 import { flushStats, resetStats } from './stats'
 import { NEW_TAB, newTabData, saveNewTabPrefs, setPhoto } from './newtab'
-import { resetDefaultBrowserCache, TabHooks, Win } from './tabs'
+import { resetDefaultBrowserCache, Win } from './tabs'
 import { checkForUpdates, onUpdateChange, startUpdates } from './updater'
 import { newIdentity, onTorChange, setExitCountry, startTor, stopTor } from './tor'
 import { checkVpn, forgetVpnSession, onVpnChange, registerVpnSession, setVpn, startVpn, vpnState } from './vpn'
 
 const windows: Win[] = []
-let hooks: TabHooks | null = null
+let started = false // pencereler açılmaya hazır
 let restoring = true // açılışta oturum geri gelene kadar kaydetme
 let quitting = false
 
@@ -89,7 +88,7 @@ function createWindow(opts: { incognito?: boolean; tor?: boolean; url?: string; 
   watchDownloads(ses, !incognito)
   if (incognito) enableKalkan(ses, true)
   if (incognito && !tor) registerVpnSession(ses)
-  const win = new Win(ses, incognito, incognito ? null : hooks, incognito ? undefined : persist, visibleBounds(opts.saved?.bounds), tor)
+  const win = new Win(ses, incognito, incognito ? undefined : persist, visibleBounds(opts.saved?.bounds), tor)
   if (tor) connectTor(win)
   windows.push(win)
 
@@ -427,7 +426,7 @@ if (!app.requestSingleInstanceLock()) app.exit(0)
 const pendingLinks: string[] = []
 function openExternalLink(url: string) {
   if (!/^(https?|file):/i.test(url)) return
-  if (!app.isReady() || !hooks) return void pendingLinks.push(url)
+  if (!app.isReady() || !started) return void pendingLinks.push(url)
   // Dış bağlantı gizli ya da Tor penceresine karışmasın
   const current = focused()
   const w = current && !current.incognito ? current : normalWindows().at(-1) ?? openSaved()
@@ -501,11 +500,7 @@ app.whenReady().then(async () => {
   startVpn()
   startKalkan().then(() => windows.forEach((w) => w.sendState()))
 
-  hooks = await setupExtensions(ses, {
-    all: () => windows,
-    focused,
-    create: (url) => createWindow({ url }),
-  })
+  started = true
 
   const rebuildMenu = () =>
     buildMenu({
@@ -522,11 +517,8 @@ app.whenReady().then(async () => {
         const w = focused()
         if (w) runTool(w, name, arg)
       },
-      normalSession: ses,
     })
   rebuildMenu()
-  ses.extensions.on('extension-loaded', rebuildMenu)
-  ses.extensions.on('extension-unloaded', rebuildMenu)
 
   // Önceki oturumu geri getir; komut satırından adres geldiyse onu da aç.
   const url = linkIn(process.argv)
@@ -545,7 +537,7 @@ app.whenReady().then(async () => {
 })
 
 app.on('activate', () => {
-  if (hooks && windows.length === 0) openSaved()
+  if (started && windows.length === 0) openSaved()
 })
 
 // Çıkarken bütün pencereler hâlâ açıkken oturumu ve bekleyen kayıtları yaz.

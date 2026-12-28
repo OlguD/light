@@ -2,7 +2,7 @@
 
 <h1 align="center">Light</h1>
 
-<p align="center">All a browser needs to be: extensions, private windows and developer tools.<br />Ad blocker, VPN, Tor and a password manager built in. Everything else stays out.</p>
+<p align="center">All a browser needs to be: private windows, developer tools and design tools, with no third-party code.<br />Ad blocker, VPN, Tor and a password manager built in. Everything else stays out.</p>
 
 <p align="center"><a href="https://olgud.github.io/light/">Website</a> · <a href="https://github.com/OlguD/light/releases/latest">Latest release</a></p>
 
@@ -23,8 +23,8 @@
 
 ## What's inside
 
-- **Extensions** from the Chrome Web Store, **private windows** and **DevTools**
-- **Ad and tracker blocker**, on by default (EasyList, EasyPrivacy, uBlock Origin lists; Ghostery's open-source engine)
+- **Private windows** and **DevTools**
+- **Ad and tracker blocker**, on by default (EasyList, EasyPrivacy and uBlock Origin lists on Light's own filter engine: about 115,000 network rules, ~15 µs per request; element hiding is sent only for class and id names the page actually uses)
 - **VPN** through Cloudflare WARP or your own SOCKS5/HTTP proxy; if the tunnel drops, pages don't load and the real IP doesn't leak
 - **Tor window**: Tor is downloaded on first use and verified with the Tor Browser Developers signing key; pick the exit country, get a new identity in one click
 - **Ghost mode** in Tor windows: the page area snaps to standard sizes (letterboxing); screen, pixel ratio, CPU, memory, time zone (UTC), language and OS look the same for everyone; canvas readback is blank; WebGL, WebGPU, offline audio and WebRTC are off; timers are rounded to 100 ms. Three security levels: Standard, Safer (no JavaScript on non-HTTPS sites), Safest (no JavaScript anywhere). It makes tracking much harder, but Tor Browser is still the choice when anonymity is life-critical
@@ -93,17 +93,21 @@ GitHub Actions creates the release, builds macOS, Windows and Linux installers a
 
 | File | What it does |
 |---|---|
-| `src/main.ts` | Entry: windows, sessions, extensions, IPC |
+| `src/main.ts` | Entry: windows, sessions, IPC |
 | `src/tabs.ts` | Window, tabs, layout, split view, device preview |
-| `src/adblock.ts` | Ad and tracker blocker |
+| `src/adblock.ts`, `src/filters.ts`, `src/kalkan-preload.ts` | Ad and tracker blocker: list updates, the filter engine, in-page element hiding |
 | `src/vpn.ts` | VPN: proxy tunnel, connection check, leak protection |
-| `src/tor.ts` | Tor: download, signature check, process and control port |
+| `src/tor.ts`, `src/pgp.ts` | Tor: download, OpenPGP signature check (RSA, Node crypto), process and control port |
 | `src/passwords.ts` / `src/pw-preload.ts` | Password vault and the in-page fill / save script |
 | `src/bookmarks.ts` / `src/importer.ts` | Bookmarks; import from Chrome, Brave, Edge, Arc |
-| `src/updater.ts` | Updates from GitHub Releases |
+| `src/updater.ts` | Updates from GitHub Releases, checked against the release's SHA-512 |
+| `src/downloads.ts` | Download manager: parallel parts, pause and resume |
+| `src/design.ts`, `ui/design-*.js`, `ui/page-info.js` | Design and developer tools |
 | `src/history.ts`, `src/restore.ts`, `src/stats.ts` | History, session restore, new tab stats |
-| `src/sessions.ts`, `src/extensions.ts` | Sessions and permissions; Chrome extension support |
+| `src/sessions.ts` | Sessions, permissions and the Tor window's ghost mode |
 | `src/menu.ts`, `src/preload.ts`, `src/ui.ts`, `ui/` | Menus, bridge and the glass interface |
 | `site/` | Website (English and Turkish) |
+
+No runtime dependencies: everything above is Light's own code on top of Electron.
 
 Fonts: Space Grotesk (SIL Open Font License). World map: dotted-map (MIT).

@@ -36,12 +36,6 @@ const DEVICES = {
   tablet: { width: 820, height: 1180, ua: MOBILE_UA.replace('iPhone; CPU iPhone OS', 'iPad; CPU OS') },
 }
 
-export interface TabHooks {
-  created(wc: WebContents, win: BrowserWindow): void
-  selected(wc: WebContents): void
-  contextMenuItems(wc: WebContents, params: Electron.ContextMenuParams): Electron.MenuItem[]
-}
-
 // Adres çubuğuna yazılanı URL'ye çevirir; URL değilse Google'da arar.
 export function toURL(input: string): string {
   const s = input.trim()
@@ -93,7 +87,6 @@ export class Win {
   constructor(
     readonly ses: Session,
     readonly incognito: boolean,
-    private hooks: TabHooks | null, // gizli pencerede eklenti yok
     private onChange: () => void = () => {}, // oturum kaydı için
     bounds?: Electron.Rectangle,
     readonly tor = false, // Tor penceresi (gizli pencere + Tor ağı)
@@ -198,7 +191,6 @@ export class Win {
     view.setVisible(false)
     this.window.contentView.addChildView(view)
     this.watch(tab, view.webContents)
-    this.hooks?.created(view.webContents, this.window)
     if (existing) return
     // Yüklenemezse did-fail-load hata sayfasını gösterir
     if (this.tor) hideTimezone(view.webContents).then(() => tab.wc?.loadURL(tab.url).catch(() => {}))
@@ -251,7 +243,6 @@ export class Win {
     tab.lastActive = Date.now()
     this.relayout()
     if (!this.overlay) tab.wc!.focus()
-    this.hooks?.selected(tab.wc!)
     if (!this.incognito && tab.wc!.getURL().startsWith(NEW_TAB) && !tab.wc!.isLoading()) this.sendStats(tab.wc!)
     this.sendState()
   }
@@ -792,7 +783,6 @@ export class Win {
       if (this.split?.includes(tab) && this.active !== tab) {
         this.active = tab
         tab.lastActive = Date.now()
-        this.hooks?.selected(wc)
         this.sendState()
       }
     })
@@ -916,11 +906,6 @@ export class Win {
     }
 
     const menu = Menu.buildFromTemplate(items)
-    const extItems = this.hooks?.contextMenuItems(wc, params) ?? []
-    if (extItems.length) {
-      extItems.forEach((item) => menu.append(item))
-      menu.append(new MenuItem({ type: 'separator' }))
-    }
     menu.append(new MenuItem({ label: 'İncele', click: () => wc.inspectElement(params.x, params.y) }))
     menu.popup({ window: this.window })
   }

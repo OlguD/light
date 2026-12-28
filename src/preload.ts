@@ -1,12 +1,9 @@
 // Arayüz sayfasına (ui/index.html) güvenli bir "browser" nesnesi açar.
 
 import { contextBridge, ipcRenderer } from 'electron'
-import { injectBrowserAction } from 'electron-chrome-extensions/browser-action'
 
 const incognito = process.argv.includes('--incognito')
 
-// <browser-action-list> elementini tanımlar (eklenti butonları).
-if (!incognito) injectBrowserAction()
 
 const api: BrowserAPI = {
   incognito,

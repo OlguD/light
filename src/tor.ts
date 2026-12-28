@@ -7,6 +7,7 @@ import { ChildProcess, execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import nodeNet from 'node:net'
 import path from 'node:path'
+import { verifyDetached } from './pgp'
 
 // Tor Browser Developers imza anahtarı (torproject.org'da yayımlanan parmak izi)
 const SIGNING_KEY = 'ef6e286dda85ea2a4ba7de684e2c6e8793298290'
@@ -88,13 +89,7 @@ async function download(url: string, onProgress?: (got: number, total: number) =
 
 // İmzanın, parmak izi sabitlenmiş Tor Browser Developers anahtarıyla atıldığını kontrol eder.
 export async function verifySignature(file: Uint8Array, signatureText: string, armoredKey: string, fingerprint = SIGNING_KEY) {
-  const openpgp = await import('openpgp')
-  const key = await openpgp.readKey({ armoredKey })
-  if (key.getFingerprint().toLowerCase() !== fingerprint) throw new Error('İmza anahtarı Tor ekibine ait değil')
-  const signature = await openpgp.readSignature({ armoredSignature: signatureText })
-  const message = await openpgp.createMessage({ binary: file })
-  const { signatures } = await openpgp.verify({ message, signature, verificationKeys: key })
-  await signatures[0].verified // geçersizse hata fırlatır
+  verifyDetached(Buffer.from(file.buffer, file.byteOffset, file.byteLength), signatureText, armoredKey, fingerprint)
 }
 
 async function installTor() {

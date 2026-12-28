@@ -1,7 +1,6 @@
 // Uygulama menüsü ve klavye kısayolları.
 
-import { app, Menu, MenuItemConstructorOptions, Session } from 'electron'
-import { installedExtensions, removeExtension, WEB_STORE } from './extensions'
+import { app, Menu, MenuItemConstructorOptions } from 'electron'
 import type { Win } from './tabs'
 
 export interface MenuActions {
@@ -10,7 +9,6 @@ export interface MenuActions {
   newTorWindow(): void
   newTab(url?: string): void
   tool(name: ToolName, arg?: string | number): void
-  normalSession: Session
 }
 
 export function buildMenu(a: MenuActions) {
@@ -24,11 +22,6 @@ export function buildMenu(a: MenuActions) {
     label: `Sekme ${n}`,
     accelerator: `CmdOrCtrl+${n}`,
     click: onWin((w) => w.selectIndex(n - 1)),
-  }))
-
-  const extensionItems: MenuItemConstructorOptions[] = installedExtensions(a.normalSession).map((ext) => ({
-    label: ext.name,
-    submenu: [{ label: 'Kaldır', click: () => removeExtension(a.normalSession, ext.id, ext.name) }],
   }))
 
   const settings: MenuItemConstructorOptions = { label: 'Ayarlar…', accelerator: 'CmdOrCtrl+,', click: onWin((w) => w.command({ type: 'settings' })) }
@@ -129,13 +122,6 @@ export function buildMenu(a: MenuActions) {
         { label: 'Önceki Sekme', accelerator: 'Ctrl+Shift+Tab', click: onWin((w) => w.selectRelative(-1)) },
         ...tabNumbers,
         { label: 'Son Sekme', accelerator: 'CmdOrCtrl+9', click: onWin((w) => w.selectIndex(-1)) },
-      ],
-    },
-    {
-      label: 'Eklentiler',
-      submenu: [
-        { label: 'Chrome Web Store', click: () => a.newTab(WEB_STORE) },
-        ...(extensionItems.length ? [{ type: 'separator' as const }, ...extensionItems] : []),
       ],
     },
     { label: 'Pencere', role: 'windowMenu' },

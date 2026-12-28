@@ -193,7 +193,6 @@ body.overlay #scrim {
 
 #chrome button,
 #chrome .tab,
-#chrome browser-action-list,
 #env {
   -webkit-app-region: no-drag;
 }
@@ -524,15 +523,6 @@ body.overlay #scrim {
 
 body.incognito #incognito-badge {
   display: flex;
-}
-
-body.incognito #actions {
-  display: none;
-}
-
-#actions {
-  --browser-action-hover-bg: var(--hover);
-  --browser-action-badge-outline: transparent;
 }
 
 /* ---------- Üst düzen ---------- */
