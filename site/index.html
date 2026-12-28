@@ -573,6 +573,31 @@
       .c8 {
         grid-column: span 8;
       }
+      .c12 {
+        grid-column: span 12;
+      }
+
+      /* Hayalet modu: yazı solda, panel sağda */
+      .tile.wide {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        align-items: end;
+      }
+      .tile.wide .txt {
+        align-self: start;
+        padding-bottom: 30px;
+      }
+      .tile.wide ul {
+        margin: 18px 0 0;
+        padding-left: 18px;
+        color: var(--muted);
+        font-size: 15px;
+        line-height: 1.55;
+      }
+      .tile.wide li + li {
+        margin-top: 6px;
+      }
+
       .c6 {
         grid-column: span 6;
       }
@@ -929,6 +954,9 @@
         .c6 {
           grid-column: span 12;
         }
+        .tile.wide {
+          grid-template-columns: 1fr;
+        }
         .c4 {
           grid-column: span 6;
         }
@@ -981,6 +1009,7 @@
       <nav>
         <a href="#features" data-i18n="nav.features">Features</a>
         <a href="#closer" data-i18n="nav.closer">A closer look</a>
+        <a href="#tools" data-i18n="nav.tools">Built-in tools</a>
         <a href="#download" data-i18n="nav.download">Download</a>
         <a href="https://github.com/OlguD/light">GitHub</a>
       </nav>
@@ -1192,6 +1221,85 @@
         </div>
       </section>
 
+      <section id="tools" class="row">
+        <div class="head">
+          <h2 data-i18n="tools.title">Built in, no extensions needed</h2>
+          <p data-i18n="tools.intro">Tools you would normally install as extensions, written into Light itself. No third-party code, nothing to update separately.</p>
+        </div>
+        <div class="bento">
+          <article class="tile c8" style="--c: #8b7bff">
+            <div class="txt">
+              <span class="chip" data-i18n="tools.chip.design">For designers</span>
+              <h3 data-i18n="t.inspect.title">Inspect any element</h3>
+              <p data-i18n="t.inspect.text">Hover to see the font, colors, contrast grade and spacing. Click to copy clean CSS. Select one element, hold ⌥ over another and the distance between them is drawn in pixels.</p>
+            </div>
+            <div class="media"><img src="img/arac-incele.webp" width="2256" height="1632" loading="lazy" data-i18n-alt="alt.inspect" alt="Inspecting a button: font, colors, contrast grade AAA and spacing" /></div>
+          </article>
+          <article class="tile c4">
+            <div class="txt">
+              <h3 data-i18n="t.picker.title">Pick any pixel</h3>
+              <p data-i18n="t.picker.text">A magnifier follows the cursor. Click and the HEX code is on your clipboard.</p>
+            </div>
+            <div class="media"><img src="img/arac-renk.webp" width="1824" height="2280" loading="lazy" data-i18n-alt="alt.picker" alt="The color picker magnifying the headline" /></div>
+          </article>
+
+          <article class="tile c4">
+            <div class="txt">
+              <h3 data-i18n="t.colors.title">Colors, fonts, images</h3>
+              <p data-i18n="t.colors.text">The page's palette ordered by use, its fonts with weights and sizes, and every image ready to download.</p>
+            </div>
+            <div class="media"><img src="img/arac-palet.webp" width="2150" height="2324" loading="lazy" data-i18n-alt="alt.colors" alt="The page palette with fifteen colors and three fonts" /></div>
+          </article>
+          <article class="tile c4" style="--c: #3d6fd6">
+            <div class="txt">
+              <span class="chip" data-i18n="tools.chip.dev">For developers</span>
+              <h3 data-i18n="t.convert.title">JWT, Base64, timestamps</h3>
+              <p data-i18n="t.convert.text">Paste anything. Tokens are decoded with their expiry, timestamps become dates, JSON gets formatted.</p>
+            </div>
+            <div class="media"><img src="img/arac-donustur.webp" width="2150" height="2324" loading="lazy" data-i18n-alt="alt.convert" alt="A decoded JWT with its header, payload and expiry" /></div>
+          </article>
+          <article class="tile c4">
+            <div class="txt">
+              <h3 data-i18n="t.storage.title">Cookies and storage</h3>
+              <p data-i18n="t.storage.text">View, edit, add and delete a site's cookies, localStorage and sessionStorage.</p>
+            </div>
+            <div class="media"><img src="img/arac-depolama.webp" width="2246" height="2424" loading="lazy" data-i18n-alt="alt.storage" alt="Editing a localStorage value" /></div>
+          </article>
+
+          <article class="tile c6" style="--c: #2d63d8">
+            <div class="txt">
+              <span class="chip" data-i18n="tools.chip.fast">Up to 8× faster</span>
+              <h3 data-i18n="t.dl.title">Downloads over eight connections</h3>
+              <p data-i18n="t.dl.text">Large files are split into parts that download at the same time. When a connection finishes, it takes over half of the largest part left. Pause and resume, even after a restart.</p>
+            </div>
+            <div class="media"><img src="img/indirme.webp" width="2150" height="1546" loading="lazy" data-i18n-alt="alt.dl" alt="The downloads panel: one file at 4 MB/s over 8 connections, one paused, one finished" /></div>
+          </article>
+          <article class="tile c6">
+            <div class="txt">
+              <h3 data-i18n="t.info.title">Page info</h3>
+              <p data-i18n="t.info.text">The card people will see when the link is shared, SEO checks, the technologies behind the site and how fast it loaded.</p>
+            </div>
+            <div class="media"><img src="img/arac-bilgi.webp" width="2246" height="1618" loading="lazy" data-i18n-alt="alt.info" alt="Page info: the share card preview and eight of nine checks passing" /></div>
+          </article>
+
+          <article class="tile c12 wide" style="--c: #7c3fb8">
+            <div class="txt">
+              <span class="chip" data-i18n="tools.chip.ghost">Tor window</span>
+              <h3 data-i18n="t.ghost.title">Ghost mode</h3>
+              <p data-i18n="t.ghost.text">In the Tor window, Light looks the same as every other Light, the way Tor Browser does.</p>
+              <ul>
+                <li data-i18n="t.ghost.a">The page area snaps to standard sizes; screen, window and pixel ratio look the same for everyone.</li>
+                <li data-i18n="t.ghost.b">Time zone UTC, language English, system Windows; the same CPU and memory for everyone.</li>
+                <li data-i18n="t.ghost.c">Canvas reads come back blank; WebGL, WebGPU and audio fingerprinting are off.</li>
+                <li data-i18n="t.ghost.d">No WebRTC, so your real IP can't leak. Timers are rounded to 100 ms.</li>
+                <li data-i18n="t.ghost.e">Three security levels: Standard, Safer (no JavaScript on sites without HTTPS) and Safest (no JavaScript anywhere).</li>
+              </ul>
+            </div>
+            <div class="media"><img src="img/hayalet.webp" width="1920" height="2083" loading="lazy" data-i18n-alt="alt.ghost" alt="The Tor panel with the security level set to Safer and the ghost mode list open" /></div>
+          </article>
+        </div>
+      </section>
+
       <section class="row">
         <div class="head">
           <h2 data-i18n="ledger.title">What's in, what's not</h2>
@@ -1346,6 +1454,42 @@
         't.split.text': 'İki sekme yan yana: doküman bir tarafta, uygulaman diğer tarafta.',
         't.side.title': 'Sekmeler üstte ya da yanda',
         't.side.text': 'Çok sekmeyle çalışırken dikey liste daha rahat; tek kısayolla değişir.',
+        'nav.tools': 'Yerleşik araçlar',
+        'tools.title': 'Kurulu gelir, eklenti gerekmez',
+        'tools.intro': 'Normalde eklenti olarak kurduğun araçlar, Light’ın kendi kodunda. Dışarıdan kod yok, ayrıca güncellenecek bir şey yok.',
+        'tools.chip.design': 'Tasarımcılar için',
+        'tools.chip.dev': 'Yazılımcılar için',
+        'tools.chip.fast': '8 kata kadar hızlı',
+        'tools.chip.ghost': 'Tor penceresi',
+        't.inspect.title': 'Her öğeyi incele',
+        't.inspect.text': 'Üzerine gel: font, renkler, kontrast notu ve boşluklar görünsün. Tıkla: temiz CSS kopyalansın. Bir öğe seçiliyken ⌥ basılı tutup başkasına gel, aradaki mesafe piksel olarak çizilsin.',
+        't.picker.title': 'Her pikselin rengi',
+        't.picker.text': 'İmleci büyüteç takip eder. Tıkla, HEX kodu panoda.',
+        't.colors.title': 'Renkler, fontlar, görseller',
+        't.colors.text': 'Sayfanın kullanım sırasına göre paleti, kalınlık ve boyutlarıyla fontları ve indirmeye hazır bütün görselleri.',
+        't.convert.title': 'JWT, Base64, zaman damgası',
+        't.convert.text': 'Ne olursa yapıştır. Token bitiş tarihiyle çözülür, zaman damgası tarihe döner, JSON düzenlenir.',
+        't.storage.title': 'Çerezler ve depolama',
+        't.storage.text': 'Bir sitenin çerezlerini, localStorage ve sessionStorage kayıtlarını gör, düzenle, ekle, sil.',
+        't.dl.title': 'Sekiz bağlantıyla indirme',
+        't.dl.text': 'Büyük dosyalar parçalara bölünüp aynı anda iner. Biten bağlantı, kalan en büyük parçanın yarısını devralır. Durdur, devam et; Light yeniden açılsa bile.',
+        't.info.title': 'Sayfa bilgisi',
+        't.info.text': 'Link paylaşılınca görünecek kart, SEO kontrolleri, sitenin arkasındaki teknolojiler ve ne kadar hızlı yüklendiği.',
+        't.ghost.title': 'Hayalet modu',
+        't.ghost.text': 'Tor penceresinde Light, Tor Browser gibi, öbür bütün Light’larla aynı görünür.',
+        't.ghost.a': 'Sayfa alanı standart ölçülere yuvarlanır; ekran, pencere ve piksel yoğunluğu herkeste aynıdır.',
+        't.ghost.b': 'Saat dilimi UTC, dil İngilizce, sistem Windows; işlemci ve bellek herkeste aynı.',
+        't.ghost.c': 'Canvas okuması boş döner; WebGL, WebGPU ve ses parmak izi kapalı.',
+        't.ghost.d': 'WebRTC yok, gerçek IP adresin sızamaz. Zamanlayıcılar 100 ms’ye yuvarlanır.',
+        't.ghost.e': 'Üç güvenlik seviyesi: Standart, Daha güvenli (HTTPS olmayan sitelerde JavaScript yok) ve En güvenli (hiçbir yerde JavaScript yok).',
+        'alt.inspect': 'Bir düğmeyi incelemek: font, renkler, AAA kontrast notu ve boşluklar',
+        'alt.picker': 'Renk damlalığı başlığı büyütüyor',
+        'alt.colors': 'On beş renk ve üç fonttan oluşan sayfa paleti',
+        'alt.convert': 'Başlığı, içeriği ve bitiş tarihiyle çözülmüş bir JWT',
+        'alt.storage': 'Bir localStorage değerini düzenlemek',
+        'alt.dl': 'İndirilenler paneli: biri 8 bağlantıyla 4 MB/sn iniyor, biri durdurulmuş, biri bitmiş',
+        'alt.info': 'Sayfa bilgisi: paylaşım kartı önizlemesi ve dokuz kontrolden sekizi geçti',
+        'alt.ghost': 'Güvenlik seviyesi Daha güvenli seçili, hayalet modu listesi açık Tor paneli',
         'ledger.title': 'İçinde olanlar, olmayanlar',
         'ledger.intro': "Light'ı hafif yapan, eklenmeyenler.",
         'ledger.in': 'Var',
