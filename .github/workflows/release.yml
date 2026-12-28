@@ -66,4 +66,6 @@ jobs:
       - name: Derle ve yükle
         run: npm run release
         env:
+          # Yoksa electron-builder 2 saatten eski sürüme yüklemeyi sessizce atlar, gece denemesi boşa gider
+          EP_GH_IGNORE_TIME: 'true'
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
