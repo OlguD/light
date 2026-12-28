@@ -1,6 +1,6 @@
 # Sürüm: package.json'daki "version" değişip main'e gönderilince üç sistem için kurulum
 # paketleri derlenir ve GitHub Releases'a yüklenir. Sadece eksik olan sistemler derlenir;
-# GitHub'ın makine kuyruğu yüzünden biri eksik kalırsa her gece kendiliğinden yeniden denenir.
+# GitHub'ın makine kuyruğu yüzünden biri eksik kalırsa (çoğu zaman Mac) her gece kendiliğinden yeniden denenir.
 # Light'ın otomatik güncellemesi buradan okur.
 name: Sürüm
 
