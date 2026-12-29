@@ -31,6 +31,13 @@ export interface DownloadPrefs {
   video: boolean // YouTube videoları (yt-dlp) açık mı
 }
 
+export interface FocusPrefs {
+  sites: string[] // "youtube.com": alt alan adları da örtülür
+  minutes: number // son seçilen süre
+  started: number // sürmüyorsa 0
+  until: number
+}
+
 export interface Settings {
   newTab: NewTabPrefs
   layout: Layout
@@ -41,6 +48,8 @@ export interface Settings {
   vpn: { enabled: boolean; provider: VpnProvider; custom: string } // custom: kendi proxy adresi
   downloads: DownloadPrefs
   torLevel: TorLevel // Tor penceresinin güvenlik seviyesi
+  tabPreview: boolean // sekmenin üstüne gelince küçük görüntü
+  focus: FocusPrefs
 }
 
 export type TorLevel = 'standard' | 'safer' | 'safest'
@@ -55,6 +64,8 @@ const DEFAULTS: Settings = {
   vpn: { enabled: false, provider: 'warp', custom: '' },
   downloads: { parallel: 3, connections: 6, limit: 0, sort: false, video: false },
   torLevel: 'standard',
+  tabPreview: true,
+  focus: { sites: [], minutes: 25, started: 0, until: 0 },
 }
 
 const file = () => path.join(app.getPath('userData'), 'ayarlar.json')
@@ -65,7 +76,7 @@ export function getSettings(): Settings {
   if (cache) return cache
   try {
     const saved = JSON.parse(fs.readFileSync(file(), 'utf8'))
-    cache = { ...DEFAULTS, ...saved, newTab: { ...DEFAULTS.newTab, ...saved.newTab }, downloads: { ...DEFAULTS.downloads, ...saved.downloads } }
+    cache = { ...DEFAULTS, ...saved, newTab: { ...DEFAULTS.newTab, ...saved.newTab }, downloads: { ...DEFAULTS.downloads, ...saved.downloads }, focus: { ...DEFAULTS.focus, ...saved.focus } }
   } catch {
     cache = { ...DEFAULTS }
   }

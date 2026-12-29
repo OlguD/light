@@ -1,4 +1,4 @@
-// YouTube videoları: açık kaynak yt-dlp aracıyla. Araç Light'la gelmez; kullanıcı açınca GitHub'daki resmi
+// YouTube ve Light'ın kendi tanıyamadığı siteler: açık kaynak yt-dlp aracıyla. Araç Light'la gelmez; kullanıcı açınca GitHub'daki resmi
 // sürümü iner, geliştiricilerin imzasıyla doğrulanır ve günde en çok bir kez yenisi var mı diye bakılır.
 // Görüntü ve ses ayrı iner, src/mp4.ts tek dosyada birleştirir. Tor penceresinde kullanılmaz.
 
@@ -7,8 +7,10 @@ import { ChildProcess, execFile, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { ClipRange, Expired, fetchClip } from './clip'
 import { verifyDetached } from './pgp'
 import { getSettings } from './settings'
+import { MediaOption, Part, pick } from './stream'
 import { parseProxy } from './vpn'
 
 const RELEASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/'
@@ -219,12 +221,19 @@ function start(args: string[], url: string, signal: AbortSignal | undefined, onL
       signal?.removeEventListener('abort', stop)
       if (rest) onLine(rest)
       if (code === 0) resolve()
-      else reject(new Error(explain(errors)))
+      else reject(new Error(explain(errors, !url || !!youtubeVideo(url))))
     })
   })
 }
 
-function explain(text: string) {
+function explain(text: string, youtube: boolean) {
+  if (!youtube) {
+    if (/drm/i.test(text)) return 'Bu video kopya korumalı'
+    if (/unsupported url|no video|no media/i.test(text)) return 'Bu sitedeki videoyu Light tanımıyor'
+    if (/log ?in|sign in|cookies|account|private/i.test(text)) return 'Bu video giriş istiyor, indirilemiyor'
+    if (/timed out|resolve|connection|proxy|network/i.test(text)) return 'Siteye ulaşılamadı'
+    return 'Site bu videoyu vermedi'
+  }
   if (/not a bot|too many requests|429/i.test(text)) return 'YouTube kısa sürede çok istek aldığı için geçici olarak durdurdu, biraz sonra tekrar dene'
   if (/confirm your age|sign in/i.test(text)) return 'YouTube bu video için giriş istiyor, indirilemiyor'
   if (/private video/i.test(text)) return 'Bu video gizli'
@@ -254,10 +263,22 @@ interface Format {
   dynamic_range?: string
   language_preference?: number
   abr?: number
+  tbr?: number
   audio_channels?: number
+  url: string
+  http_headers?: Record<string, string>
 }
 
-const cache = new Map<string, { at: number; title: string; duration: number; options: VideoOption[]; json: string }>()
+interface Known {
+  at: number
+  title: string
+  duration: number
+  thumb: string
+  options: VideoOption[]
+  media: MediaOption[] // YouTube dışındaki siteler
+  json: string
+}
+const cache = new Map<string, Known>()
 
 export async function videoDetails(ses: Session, url: string) {
   const old = cache.get(url)
@@ -277,14 +298,39 @@ export async function videoDetails(ses: Session, url: string) {
     if (readState().hash === before) throw err
     await read()
   }
-  const d = JSON.parse(json) as { title?: string; duration?: number; is_live?: boolean; formats?: Format[] }
+  type Info = { title?: string; duration?: number; is_live?: boolean; formats?: Format[]; thumbnail?: string; entries?: Info[] }
+  let d = JSON.parse(json) as Info
+  if (d.entries) d = d.entries.find((x) => x?.formats?.length) ?? d
+  const youtube = !!youtubeVideo(url)
   if (d.is_live) throw new Error('Canlı yayın bitmeden indirilemez')
-  const options = choices(d.formats ?? [])
-  if (!options.length) throw new Error('Bu videonun indirilebilir bir kalitesi yok')
-  const out = { at: Date.now(), title: d.title || 'YouTube videosu', duration: d.duration ?? 0, options, json }
+  const options = youtube ? choices(d.formats ?? []) : []
+  const media = youtube ? [] : pageChoices(d.formats ?? [], d.duration ?? 0)
+  if (!options.length && !media.length) throw new Error('Bu videonun indirilebilir bir kalitesi yok')
+  const out = { at: Date.now(), title: d.title || 'Video', duration: d.duration ?? 0, thumb: d.thumbnail ?? '', options, media, json }
   if (cache.size > 20) cache.clear()
   cache.set(url, out)
   return out
+}
+
+// Diğer siteler: adresleri araç bulur, dosyaları src/stream.ts indirir
+function pageChoices(formats: Format[], duration: number): MediaOption[] {
+  const list = formats.flatMap((f) => {
+    const hls = /^m3u8/.test(f.protocol)
+    if (!/^https?:/.test(f.url ?? '') || !(hls || (/^https?$/.test(f.protocol) && /^(mp4|m4a|mov)$/.test(f.ext)))) return []
+    const kind: Part['kind'] = f.vcodec === 'none' ? 'soun' : f.acodec === 'none' ? 'vide' : 'both'
+    const rate = (f.tbr ?? f.abr ?? 0) * 1000 || ((f.filesize || f.filesize_approx || 0) * 8) / (duration || 1)
+    const part: Part = { type: hls ? 'hls' : 'mp4', url: f.url, kind }
+    return [{ part, kind, rate, p: Math.min(f.width || f.height || 0, f.height || 0), codecs: f.vcodec ?? '', size: f.filesize || f.filesize_approx || Math.round((rate * duration) / 8) }]
+  })
+  const audio = list.filter((f) => f.kind === 'soun').sort((a, b) => b.rate - a.rate)[0]
+  const videos = pick(list.filter((f) => f.kind === 'both' || (f.kind === 'vide' && (audio || !list.some((x) => x.kind === 'both')))))
+  const options = videos.map((v): MediaOption => ({
+    id: v.part.url, label: v.p >= 2160 ? '4K' : v.p ? `${v.p}p` : 'Video', size: v.size + (v.kind === 'vide' ? (audio?.size ?? 0) : 0), audio: false,
+    note: /^vp0?9/i.test(v.codecs) ? 'VP9' : /^av01/i.test(v.codecs) ? 'AV1' : '', parts: v.kind === 'vide' && audio ? [v.part, audio.part] : [v.part],
+  }))
+  const from = audio ?? videos.at(-1)
+  if (from && from.kind !== 'vide') options.push({ id: 'ses', label: 'Ses', size: from.size, audio: true, note: '', parts: [{ ...from.part, kind: 'soun' }] })
+  return options
 }
 
 function choices(formats: Format[]): VideoOption[] {
@@ -321,7 +367,7 @@ function choices(formats: Format[]): VideoOption[] {
 
 // Biçimleri klasöre indirir (yarım kalan sürer), dosya yollarını aynı sırayla döndürür
 export async function fetchFormats(url: string, formats: string[], dir: string, signal: AbortSignal, onProgress: (received: number) => void): Promise<string[]> {
-  if (!fs.existsSync(binary())) throw new Error('YouTube indirme kapalı, Ayarlar › İndirme’den aç')
+  if (!fs.existsSync(binary())) throw new Error('Video aracı kapalı, Ayarlar › İndirme’den aç')
   fs.mkdirSync(dir, { recursive: true })
   const got = new Map<string, number>()
   const limit = getSettings().downloads.limit
@@ -354,4 +400,28 @@ export async function fetchFormats(url: string, formats: string[], dir: string, 
     if (!f) throw new Error('Video yarım indi')
     return path.join(dir, f)
   })
+}
+
+// Sadece seçilen aralığı indirir. Adresler eskimişse bir kez yeniden sorulur.
+export async function fetchClipFormats(
+  ses: Session, url: string, formats: string[], clip: ClipRange, dir: string, signal: AbortSignal,
+  onProgress: (received: number, total: number) => void, throttle: (bytes: number, signal: AbortSignal) => Promise<void>,
+): Promise<string[]> {
+  if (!getSettings().downloads.video) throw new Error('Video aracı kapalı, Ayarlar › İndirme’den aç')
+  const attempt = async () => {
+    const list = (JSON.parse((await videoDetails(ses, url)).json) as { formats: Format[] }).formats
+    const sources = formats.map((id) => {
+      const f = list.find((x) => x.format_id === id)
+      if (!f?.url) throw new Error('Bu kalite artık yok, videoyu yeniden seç')
+      return { id, url: f.url, agent: f.http_headers?.['User-Agent'] ?? '' }
+    })
+    return fetchClip(ses, sources, clip, dir, signal, onProgress, throttle)
+  }
+  try {
+    return await attempt()
+  } catch (err) {
+    if (!(err instanceof Expired) || signal.aborted) throw err
+    cache.delete(url)
+    return attempt()
+  }
 }

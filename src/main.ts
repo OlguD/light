@@ -19,17 +19,18 @@ import {
   vaultAvailable,
 } from './passwords'
 import { enableKalkan, onBlockedChange, setKalkanEnabled, startKalkan, toggleKalkanForSite } from './adblock'
-import { mediaOf, onMediaChange, watchMedia } from './media'
+import { mediaOf, onMediaChange, readPage, sourceOf, visibleVideo, watchMedia } from './media'
 import { forgetPreviews, previewUrls, registerPreviewScheme, servePreviews } from './preview'
 import { onVideoToolChange, prepareVideoTool, removeVideoTool, videoDetails, youtubeVideo } from './ytdlp'
 import { flushHistory, suggest } from './history'
 import { buildMenu } from './menu'
-import { addDownload, addVideo, clearFinished, downloadAction, downloadList, handleWillDownload, openDownloadsFolder, overallProgress, pump, restartVideos, setDefaultSession, startDownloads } from './downloads'
+import { addDownload, addMedia, addVideo, clearFinished, downloadAction, downloadList, handleWillDownload, openDownloadsFolder, overallProgress, pump, restartVideos, setDefaultSession, startDownloads } from './downloads'
 import { pageInfo, pageMedia, pageSummary, readStore, StoreKind, toggleInspect, writeStore } from './design'
 import { loadSession, saveSession, SavedWindow } from './restore'
 import { applyTorLevel, createIncognitoSession, createTorSession, normalSession, wipeSession } from './sessions'
 import { getSettings, Layout, saveSettings } from './settings'
 import { flushStats, resetStats, summary } from './stats'
+import { setFocusSites, startFocus, startFocusTimer, stopFocus } from './focus'
 import { NEW_TAB, newTabData, saveNewTabPrefs, setPhoto } from './newtab'
 import { resetDefaultBrowserCache, Win } from './tabs'
 import { checkForUpdates, onUpdateChange, startUpdates } from './updater'
@@ -157,6 +158,11 @@ function runTool(w: Win, name: ToolName, arg?: string | number) {
     case 'split': return w.toggleSplit()
     case 'shot-visible': return w.screenshot(false)
     case 'shot-full': return w.screenshot(true)
+    case 'tab-preview':
+      saveSettings({ tabPreview: arg === 'on' })
+      return windows.forEach((x) => x.sendState())
+    case 'focus-start': return startFocus(Number(arg))
+    case 'focus-stop': return stopFocus()
     case 'devtools': return w.toggleDevTools()
     case 'source': return w.viewSource()
     case 'incognito': return createWindow({ incognito: true })
@@ -263,6 +269,14 @@ ipcMain.on('tab:new', fromUI((w, url?: string) => w.createTab(url)))
 ipcMain.on('tab:close', fromUI((w, id: number) => w.closeTab(id)))
 ipcMain.on('tab:select', fromUI((w, id: number) => w.selectTab(id)))
 ipcMain.on('tab:menu', fromUI((w, id: number) => w.tabMenu(id)))
+ipcMain.on('tab:preview', fromUI((w, id: number, a: Rect) => {
+  const n = [a?.x, a?.y, a?.width, a?.height].map(Number)
+  if (n.every(Number.isFinite)) w.previewTab(id, { x: n[0], y: n[1], width: n[2], height: n[3] })
+}))
+ipcMain.on('tab:preview-hide', fromUI((w) => w.hidePreview()))
+ipcMain.on('focus:sites', fromUI((_w, sites: unknown) => setFocusSites(sites)))
+ipcMain.handle('shot:read', (e) => winOf(e)?.readShot() ?? null)
+ipcMain.handle('shot:save', (e, id: string, data: Uint8Array) => winOf(e)?.saveShot(id, data) ?? false)
 ipcMain.on('tab:pin', fromUI((w, id: number) => w.togglePin(id)))
 ipcMain.on('tab:sleep', fromUI((w, id: number) => w.sleepTab(id)))
 ipcMain.on('navigate', fromUI((w, input: string) => w.navigate(input)))
@@ -292,17 +306,23 @@ ipcMain.handle('design:summary', async (e) => {
 ipcMain.handle('gallery:get', async (e): Promise<GalleryData | null> => {
   const w = winOf(e)
   const wc = w?.activeContents
-  const data = wc && /^(https?|file):/.test(wc.getURL()) ? await pageMedia(wc) : null
-  if (!w || !wc || !data) return null
-  const found = data.items.filter((i) => i.src || i.kind === 'video')
-  for (const m of mediaOf(wc.id)) {
+  let page: MediaInfo[] = []
+  const [data] = wc && !w!.isCovered && /^(https?|file):/.test(wc.getURL()) ? await Promise.all([pageMedia(wc), readPage(wc, w!.ses).then((r) => (page = r.list))]) : [null]
+  if (!w || !wc || !data || wc.isDestroyed()) return null
+  // Yayınlar (HLS, DASH) galeride oynatılamaz; onlar indirme panelinde
+  const playable = page.filter((m) => sourceOf(wc.id, m.url)?.details.options[0].parts.every((p) => p.type === 'mp4'))
+  const media = page.length ? playable : mediaOf(wc.id).filter((m) => !m.stream)
+  // Parça parça gelen video zaten yakalandıysa sayfadaki adressiz hâli ikinci kez listelenmez
+  const joined = playable.some((m) => m.poster?.startsWith('data:') || !sourceOf(wc.id, m.url)?.details.options[0].plain)
+  const found = data.items.filter((i) => i.src || (i.kind === 'video' && !joined))
+  for (const m of media) {
     if (found.some((i) => i.src === m.url)) continue
     found.unshift({ kind: /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus)$/i.test(m.name) ? 'audio' : 'video', src: m.url, w: 0, h: 0, text: m.name, poster: '' })
   }
   const views = previewUrls(w.ses, data.url, found.flatMap((i) => [i.src, i.poster]))
   return {
     host: data.host || data.url,
-    items: found.map((i, k) => ({ kind: i.kind, src: i.src, w: i.w, h: i.h, name: mediaName(i.src) || i.text, view: views[k * 2], poster: views[k * 2 + 1] })),
+    items: found.map((i, k) => ({ kind: i.kind, src: i.src, w: i.w, h: i.h, name: media.find((m) => m.url === i.src)?.name || mediaName(i.src) || i.text, view: views[k * 2], poster: views[k * 2 + 1] })),
   }
 })
 function mediaName(src: string) {
@@ -313,31 +333,73 @@ function mediaName(src: string) {
     return ''
   }
 }
+// Sayfada yakalanan dosya: düz dosya olduğu gibi, diğerleri en iyi kalitesiyle iner
+function getMedia(w: Win, url: string, fromPage: boolean) {
+  const wc = w.activeContents
+  const page = fromPage ? (wc?.getURL() ?? '') : ''
+  const s = fromPage && wc ? sourceOf(wc.id, url) : undefined
+  const o = s?.details.options.find((x) => !x.note) ?? s?.details.options[0]
+  if (s && o && !o.plain) return addMedia(w.ses, url, !w.incognito, page, s.info.name.replace(/\.\w{2,4}$/, ''), o.size, o.audio, { parts: o.parts })
+  addDownload(w.ses, url, !w.incognito, page, s?.info.name ?? (fromPage && wc ? mediaOf(wc.id).find((x) => x.url === url)?.name : undefined))
+}
+ipcMain.handle('media:page', async (e): Promise<PageVideos | null> => {
+  const w = winOf(e)
+  const wc = w?.activeContents
+  if (!w || !wc || w.isCovered || youtubeVideo(wc.getURL())) return null
+  const r = await readPage(wc, w.ses)
+  const views = previewUrls(w.ses, r.page || 'about:blank', r.list.map((m) => m.poster ?? ''))
+  return { ...r, tool: w.tor ? '' : r.tool, list: r.list.map((m, i) => ({ ...m, poster: views[i] })) }
+})
 ipcMain.on('gallery:download', fromUI((w, urls: unknown) => {
   const wc = w.activeContents
   for (const url of (Array.isArray(urls) ? urls : []).map(String).slice(0, 400)) {
-    if (/^https?:\/\//i.test(url) && URL.canParse(url)) addDownload(w.ses, url, !w.incognito, wc?.getURL() ?? '', wc ? mediaOf(wc.id).find((m) => m.url === url)?.name : undefined)
+    if (/^https?:\/\//i.test(url) && URL.canParse(url)) getMedia(w, url, true)
     else if (/^data:image\//i.test(url)) wc?.downloadURL(url)
   }
 }))
-ipcMain.handle('video:details', async (e, page: string) => {
+// Panelde seçilen video: YouTube sayfası, sayfada yakalanan video ya da aracın tanıyacağı sayfa
+async function videoOf(w: Win, id: string) {
+  const wc = w.activeContents
+  const s = wc && sourceOf(wc.id, id)
+  if (s) return { title: s.info.name.replace(/\.\w{2,4}$/, ''), duration: s.details.duration, thumb: s.info.poster ?? '', youtube: '', options: [], media: s.details.options }
+  const url = youtubeVideo(id)
+  const page = wc?.getURL().split('#')[0]
+  if (w.tor || !getSettings().downloads.video || (!url && (id !== page || !/^https?:/.test(id)))) throw new Error('Bu sayfadaki video indirilemez')
+  const d = await videoDetails(w.ses, url || id)
+  return { ...d, thumb: url ? `https://i.ytimg.com/vi/${url.slice(-11)}/mqdefault.jpg` : d.thumb, youtube: url }
+}
+ipcMain.handle('video:details', async (e, id: string) => {
   const w = winOf(e)
-  const url = youtubeVideo(String(page))
-  if (!w || w.tor || !url || !getSettings().downloads.video) return { error: 'Bu sayfadaki video indirilemez' }
+  if (!w) return { error: 'Bu sayfadaki video indirilemez' }
   try {
-    const d = await videoDetails(w.ses, url)
-    const thumb = previewUrls(w.ses, url, [`https://i.ytimg.com/vi/${url.slice(-11)}/mqdefault.jpg`])[0]
-    return { title: d.title, duration: d.duration, thumb, options: d.options.map(({ formats: _f, ...o }) => o) }
+    const d = await videoOf(w, String(id))
+    const page = d.youtube || w.activeContents?.getURL() || 'about:blank'
+    const options = [...d.options, ...d.media].map(({ id, label, size, audio, note }) => ({ id, label, size, audio, note }))
+    return { title: d.title, duration: d.duration, thumb: previewUrls(w.ses, page, [d.thumb])[0], options }
   } catch (err) {
     return { error: (err as Error).message }
   }
 })
-ipcMain.on('video:get', fromUI((w, page: string, option: string) => {
-  const url = youtubeVideo(String(page))
-  if (w.tor || !url || !getSettings().downloads.video) return
-  videoDetails(w.ses, url).then((d) => {
+// Kesitin varsayılan başlangıcı: videoyu nerede bıraktıysan orası
+ipcMain.handle('video:time', async (e) => {
+  const wc = winOf(e)?.activeContents
+  return (wc && (await visibleVideo(wc).catch(() => null))?.time) || 0
+})
+ipcMain.on('video:get', fromUI((w, id: string, option: string, cut?: { start: number; end: number }) => {
+  const page = w.activeContents?.getURL() ?? ''
+  videoOf(w, String(id)).then((d) => {
+    let clip: { start: number; end: number } | undefined
+    if (cut) {
+      clip = { start: Math.max(0, Number(cut.start)), end: Math.min(d.duration, Number(cut.end)) }
+      if (!(clip.end - clip.start >= 0.5)) return w.toast('Kesitin bitişi başlangıcından sonra olmalı')
+    }
+    const size = (n: number) => (clip ? Math.round((n * (clip.end - clip.start)) / d.duration) : n)
     const o = d.options.find((x) => x.id === option)
-    if (o) addVideo(w.ses, url, !w.incognito, d.title, o.size, { formats: o.formats, audio: o.audio })
+    if (o) return addVideo(w.ses, d.youtube, !w.incognito, d.title, size(o.size), { formats: o.formats, audio: o.audio, clip })
+    const m = d.media.find((x) => x.id === option)
+    if (!m) return
+    if (m.plain && !clip) return addDownload(w.ses, m.id, !w.incognito, page, sourceOf(w.activeContents?.id ?? -1, m.id)?.info.name)
+    addMedia(w.ses, String(id), !w.incognito, page, d.title, size(m.size), m.audio, { parts: m.parts, clip })
   }).catch((err) => w.toast((err as Error).message))
 }))
 ipcMain.handle('store:read', (e, kind: StoreKind) => {
@@ -359,12 +421,10 @@ ipcMain.handle('stats:days', (e) => (winOf(e)?.incognito === false ? summary().d
 ipcMain.handle('dl:list', () => downloadList())
 ipcMain.on('dl:action', (_e, id: number, action: Parameters<typeof downloadAction>[1]) => downloadAction(Number(id), action))
 ipcMain.on('dl:add', fromUI((w, urls: unknown, fromPage: boolean) => {
-  const wc = w.activeContents
-  const media = wc ? mediaOf(wc.id) : []
+  const caught = new Set(mediaOf(w.activeContents?.id ?? -1).map((m) => m.url))
   for (const url of (Array.isArray(urls) ? urls : []).map(String).slice(0, 200)) {
     if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) continue
-    const m = fromPage ? media.find((x) => x.url === url) : undefined
-    addDownload(w.ses, url, !w.incognito, m ? wc!.getURL() : '', m?.name)
+    getMedia(w, url, fromPage && caught.has(url))
   }
 }))
 ipcMain.on('dl:clear', () => clearFinished())
@@ -646,6 +706,10 @@ app.whenReady().then(async () => {
   }
   pendingLinks.splice(0).forEach(openExternalLink)
 
+  startFocusTimer((ended) => {
+    windows.forEach((w) => w.focusChanged())
+    if (ended) focused()?.toast('Odak bitti, siteler yeniden açık')
+  })
   onUpdateChange(() => windows.forEach((w) => w.sendState()))
   startUpdates((text, action) => {
     const w = focused()

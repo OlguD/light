@@ -8,9 +8,11 @@ import { app, DownloadItem, Session, shell } from 'electron'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { allowDownload } from './adblock'
 import { mergeMp4 } from './mp4'
 import { getSettings } from './settings'
-import { fetchFormats, stopVideoProcesses } from './ytdlp'
+import { fetchParts, Part } from './stream'
+import { fetchClipFormats, fetchFormats, stopVideoProcesses } from './ytdlp'
 
 // Chromium aynı sunucuya (HTTP/1.1) en fazla 6 bağlantı açar; ayardaki üst sınır da bu yüzden 6
 const MIN_SPLIT = 1024 * 1024 // 1 MB'tan küçük parça bölünmez
@@ -43,7 +45,8 @@ interface Item {
 
   added: boolean // adresle eklendi: adı ve türü sunucudan öğrenilir
   persist: boolean // gizli pencere indirmeleri diske yazılmaz
-  video?: { formats: string[]; audio: boolean } // YouTube: yt-dlp ile iner, sonra birleştirilir
+  video?: { formats: string[]; audio: boolean; clip?: { start: number; end: number } } // YouTube: görüntü ve ses ayrı iner, sonra birleştirilir
+  media?: { parts: Part[]; clip?: { start: number; end: number } } // sayfadaki video: parçaları iner, tek MP4'te birleşir
   // çalışma anı
   ses?: Session
   native?: DownloadItem
@@ -66,7 +69,7 @@ const videoDir = (it: Item) => it.file + '.light-video'
 function dropParts(it: Item) {
   if (!it.file || it.state === 'done') return
   ;(it.job ?? Promise.resolve())
-    .then(() => Promise.all([fsp.rm(partOf(it), { force: true }), it.video && fsp.rm(videoDir(it), { recursive: true, force: true })]))
+    .then(() => Promise.all([fsp.rm(partOf(it), { force: true }), (it.video || it.media) && fsp.rm(videoDir(it), { recursive: true, force: true })]))
     .catch(() => {})
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -77,8 +80,8 @@ function save() {
   const keep = items
     .filter((i) => i.persist && i.state !== 'canceled')
     .slice(-200)
-    .map(({ id, url, name, file, total, received, state, error, started, finished, ranges, referrer, added, video, segments }) => ({
-      id, url, name, file, total, received, state, error, started, finished, ranges, referrer, added, video,
+    .map(({ id, url, name, file, total, received, state, error, started, finished, ranges, referrer, added, video, media, segments }) => ({
+      id, url, name, file, total, received, state, error, started, finished, ranges, referrer, added, video, media,
       segments: segments.map((s) => ({ start: s.start, pos: s.pos, end: Number.isFinite(s.end) ? s.end : -1 })),
     }))
   try {
@@ -129,7 +132,7 @@ export function startDownloads(onChange: () => void, onNotify: (text: string, fi
     for (const i of items) {
       if (i.persist || i.native || !i.file || i.state === 'done') continue
       fs.rmSync(partOf(i), { force: true })
-      if (i.video) fs.rmSync(videoDir(i), { recursive: true, force: true })
+      if (i.video || i.media) fs.rmSync(videoDir(i), { recursive: true, force: true })
     }
     save()
   })
@@ -229,10 +232,24 @@ export function addDownload(ses: Session, url: string, persist: boolean, page = 
   saveSoon()
 }
 
+function clipLabel(clip?: { start: number; end: number }) {
+  const at = (s: number) => [Math.floor(s / 3600), Math.floor(s / 60) % 60, Math.floor(s % 60)].map((n) => String(n).padStart(2, '0')).join('.').replace(/^00\./, '')
+  return clip ? ` (${at(clip.start)}-${at(clip.end)})` : ''
+}
+
 // YouTube videosu: adı ve boyutu baştan bilinir
 export function addVideo(ses: Session, url: string, persist: boolean, title: string, total: number, video: NonNullable<Item['video']>) {
-  const it = newItem(ses, url, uniqueFile(`${title.slice(0, 120)}.${video.audio ? 'm4a' : 'mp4'}`), persist, '')
+  const part = clipLabel(video.clip)
+  const it = newItem(ses, url, uniqueFile(`${title.slice(0, 120)}${part}.${video.audio ? 'm4a' : 'mp4'}`), persist, '')
   Object.assign(it, { video, total })
+  enqueue(it)
+  saveSoon()
+}
+
+// Başka sitelerin videosu ya da ondan bir bölüm
+export function addMedia(ses: Session, url: string, persist: boolean, page: string, title: string, total: number, audio: boolean, media: NonNullable<Item['media']>) {
+  const it = newItem(ses, url, uniqueFile(`${title.slice(0, 120)}${clipLabel(media.clip)}.${audio ? 'm4a' : 'mp4'}`), persist, page)
+  Object.assign(it, { media, total })
   enqueue(it)
   saveSoon()
 }
@@ -312,14 +329,15 @@ function speedOf(it: Item) {
   return t1 > t0 ? ((r1 - r0) * 1000) / (t1 - t0) : 0
 }
 
-const request = (it: Item, range: string, signal: AbortSignal) =>
-  it.ses!.fetch(it.url, {
+const request = (it: Item, range: string, signal: AbortSignal) => {
+  allowDownload(new URL(it.url).href)
+  return it.ses!.fetch(it.url, {
     headers: { ...(range && { Range: range }), ...(it.referrer && { Referer: it.referrer }) },
     credentials: 'include',
     signal,
     cache: 'no-store',
   } as RequestInit)
-
+}
 
 async function probe(it: Item, signal: AbortSignal) {
   // Tek baytlık istek: sunucu parça veriyor mu, dosya ne kadar büyük?
@@ -364,13 +382,18 @@ function run(it: Item) {
 async function workVideo(it: Item, signal: AbortSignal) {
   try {
     it.active = 1
-    const files = await fetchFormats(it.url, it.video!.formats, videoDir(it), signal, (received) => {
-      it.received = Math.min(it.total, received)
+    const { formats, audio, clip } = it.video!
+    const progress = (received: number, total = it.total) => {
+      it.total = total
+      it.received = Math.min(total, received)
       sample(it)
       push()
       saveSoon()
-    })
-    await mergeMp4(it.video!.audio ? [{ file: files[0], kind: 'soun' }] : [{ file: files[0], kind: 'vide' }, { file: files[1], kind: 'soun' }], partOf(it), signal)
+    }
+    const files = clip
+      ? await fetchClipFormats((it.ses ??= sessionFor()), it.url, formats, clip, videoDir(it), signal, progress, throttle)
+      : await fetchFormats(it.url, formats, videoDir(it), signal, progress)
+    await mergeMp4(audio ? [{ file: files[0], kind: 'soun' }] : [{ file: files[0], kind: 'vide' }, { file: files[1], kind: 'soun' }], partOf(it), signal, clip)
     if (signal.aborted) return
     await fsp.rename(partOf(it), it.file)
     await fsp.rm(videoDir(it), { recursive: true, force: true })
@@ -383,8 +406,36 @@ async function workVideo(it: Item, signal: AbortSignal) {
   }
 }
 
+async function workMedia(it: Item, signal: AbortSignal) {
+  try {
+    it.active = 1
+    const dir = videoDir(it)
+    const { parts, clip } = it.media!
+    await fsp.mkdir(path.dirname(it.file), { recursive: true })
+    const net = { ses: (it.ses ??= sessionFor()), referrer: it.referrer, signal }
+    const files = await fetchParts(net, parts, clip, dir, getSettings().downloads.connections, (received, total) => {
+      it.received = received
+      it.total = Math.max(total, received)
+      sample(it)
+      push()
+      saveSoon()
+    }, throttle)
+    await mergeMp4(files, partOf(it), signal, clip)
+    if (signal.aborted) return
+    await fsp.rename(partOf(it), it.file)
+    await fsp.rm(dir, { recursive: true, force: true })
+    it.total = it.received = (await fsp.stat(it.file)).size
+    finish(it, 'done')
+  } catch (err) {
+    if (!signal.aborted) finish(it, 'failed', (err as Error).message)
+  } finally {
+    it.active = 0
+  }
+}
+
 async function work(it: Item, ctrl: AbortController) {
   if (it.video) return workVideo(it, ctrl.signal)
+  if (it.media) return workMedia(it, ctrl.signal)
   const { signal } = ctrl
   let fh: fsp.FileHandle | undefined
   let stopped = false // kullanıcı durdurdu mu (hata yüzünden kesmekten ayrı)

@@ -10,6 +10,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { kalkanState } from './adblock'
 import { errorPageCode } from './errorpage'
+import { focusBlocks, focusState } from './focus'
 import { recordIcon, recordTitle, recordVisit } from './history'
 import { addDownload } from './downloads'
 import { mediaOf } from './media'
@@ -21,6 +22,7 @@ import { getSettings, Layout, matchEnv } from './settings'
 import { clearSiteData, decoratePage, faviconColor, fetchIcon, iconDataURL, fullPageScreenshot, hostColor, MOBILE_UA } from './tools'
 import { listenForCopies } from './design'
 import { hideTimezone } from './sessions'
+import { TabCard } from './tabcard'
 import { torState } from './tor'
 import { vpnState } from './vpn'
 import { isBookmarked } from './bookmarks'
@@ -53,6 +55,8 @@ export function toURL(input: string): string {
   return SEARCH + encodeURIComponent(s)
 }
 
+const copyPng = (png: Uint8Array) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+
 let nextId = 1
 
 class Tab {
@@ -66,6 +70,8 @@ class Tab {
   pinned = false
   device: DeviceMode = 'off'
   lastActive = Date.now()
+  covered = '' // odak modunda örtülüyse sitenin adı
+  thumb: { image: string; at: number } | null = null // önizleme; sadece bellekte durur
 
   get wc(): WebContents | null {
     const wc = this.view?.webContents
@@ -85,6 +91,8 @@ export class Win {
   private fullscreen: Tab | null = null // video vb. tam ekran yapan sekme
   private toastActions = new Map<string, () => void>()
   private sleepTimer: NodeJS.Timeout
+  private card: TabCard
+  private lastShot = '' // düzenlenebilecek son ekran görüntüsü
   layout: Layout
 
   constructor(
@@ -123,6 +131,8 @@ export class Win {
       this.relayout()
       this.sendState()
     })
+    this.card = new TabCard(this.window)
+    this.window.on('blur', () => this.card.hide())
     this.window.on('moved', () => this.onChange())
     this.window.webContents.on('did-finish-load', () => this.sendState())
     this.window.on('closed', () => {
@@ -130,6 +140,7 @@ export class Win {
       const open = this.tabs
       this.tabs = []
       this.active = null
+      this.card.destroy()
       for (const tab of open) tab.wc?.close()
     })
     this.sleepTimer = setInterval(() => this.sleepIdle(), 60_000)
@@ -193,6 +204,7 @@ export class Win {
     view.setBorderRadius(12)
     view.setVisible(false)
     this.window.contentView.addChildView(view)
+    this.card.raise()
     this.watch(tab, view.webContents)
     if (existing) return
     // Yüklenemezse did-fail-load hata sayfasını gösterir
@@ -244,8 +256,9 @@ export class Win {
     if (!tab.view) this.wake(tab)
     this.active = tab
     tab.lastActive = Date.now()
+    this.updateCovers()
     this.relayout()
-    if (!this.overlay) tab.wc!.focus()
+    if (!this.overlay) this.focusPage()
     if (!this.incognito && tab.wc!.getURL().startsWith(NEW_TAB) && !tab.wc!.isLoading()) this.sendStats(tab.wc!)
     this.sendState()
   }
@@ -480,11 +493,95 @@ export class Win {
       visible.add(active)
     }
 
-    for (const tab of this.tabs) tab.view?.setVisible(!this.overlay && visible.has(tab))
+    for (const tab of this.tabs) tab.view?.setVisible(!this.overlay && visible.has(tab) && !tab.covered)
     // Görünürlük ve boyut değişimi öykünmeyi sıfırlayabiliyor; en son uygula, bir an sonra tekrarla
     if (emulate) {
       emulate()
       setTimeout(emulate, 60)
+    }
+  }
+
+  // Örtülü sayfa tuşları almasın
+  private focusPage() {
+    if (this.active?.covered) this.window.webContents.focus()
+    else this.activeContents?.focus()
+  }
+
+  // ---------- Odak modu ----------
+  // Örtülen sayfa olduğu gibi durur, sadece görünmez ve susar. Bir şey değiştiyse true döner.
+  private updateCovers() {
+    let any = false
+    for (const tab of this.tabs) {
+      const wc = tab.wc
+      const site = wc ? focusBlocks(wc.getURL()) : ''
+      if (site === tab.covered) continue
+      any = true
+      const was = !!tab.covered
+      tab.covered = site
+      if (!wc || was === !!site) continue
+      // Açılınca da durdurulur: arkada kendiliğinden başlamış video birden ses çıkarmasın
+      this.pauseMedia(wc).finally(() => !wc.isDestroyed() && wc.setAudioMuted(!!tab.covered))
+      if (site) {
+        wc.setAudioMuted(true)
+        tab.thumb = null
+        if (this.fullscreen === tab) wc.executeJavaScript('document.exitFullscreen()').catch(() => {})
+      }
+    }
+    return any
+  }
+
+  private pauseMedia(wc: WebContents) {
+    const code = `document.querySelectorAll('video,audio').forEach((m) => m.pause())`
+    return Promise.all(wc.mainFrame.framesInSubtree.map((f) => f.executeJavaScript(code).catch(() => {})))
+  }
+
+  focusChanged() {
+    this.sendState()
+    if (!this.overlay && this.window.isFocused()) this.focusPage()
+  }
+
+  get isCovered() {
+    return !!this.active?.covered
+  }
+
+  // ---------- Sekme önizlemesi ----------
+
+  async previewTab(id: number, anchor: Rect) {
+    const tab = this.byId(id)
+    if (!tab || this.overlay || !getSettings().tabPreview || !this.window.isFocused()) return this.card.hide()
+    const url = tab.wc?.getURL() || tab.url
+    const blank = isNewTab(url)
+    const show = () => {
+      this.card.show(anchor, this.layout, {
+        title: blank ? 'Yeni sekme' : tab.wc?.getTitle() || tab.title || url,
+        site: blank ? '' : hostLabel(url),
+        note: tab.covered ? 'Odak bitene kadar kapalı' : !tab.wc ? 'Uyuyor, tıklayınca yüklenir' : tab.wc.isCurrentlyAudible() ? 'Ses çalıyor' : '',
+        image: tab === this.active || tab.covered ? '' : tab.thumb?.image ?? '',
+      })
+    }
+    const run = this.card.begin()
+    // Gizli sekmenin görüntüsü de alınabiliyor; sayfaya "görünür oldun" denmez, videosu başlamaz
+    const wc = tab.wc
+    if (wc && tab !== this.active && !tab.covered && !blank && Date.now() - (tab.thumb?.at ?? 0) > 2000) {
+      const shot = this.takeThumb(tab, wc)
+      if (!tab.thumb) await Promise.race([shot, new Promise((r) => setTimeout(r, 400))])
+      else shot.then(() => this.card.current(run) && this.tabs.includes(tab) && show())
+    }
+    if (this.card.current(run) && this.tabs.includes(tab) && !this.overlay) show()
+  }
+
+  hidePreview() {
+    this.card.hide()
+  }
+
+  private async takeThumb(tab: Tab, wc: WebContents) {
+    const image = await wc.capturePage(undefined, { stayHidden: true }).catch(() => null)
+    if (!image || image.isEmpty() || tab.wc !== wc || tab.covered) return
+    const { width, height } = image.getSize()
+    const crop = Math.min(height, Math.round((width * 10) / 16))
+    tab.thumb = {
+      at: Date.now(),
+      image: 'data:image/jpeg;base64,' + image.crop({ x: 0, y: 0, width, height: crop }).resize({ width: 560, quality: 'good' }).toJPEG(82).toString('base64'),
     }
   }
 
@@ -519,6 +616,7 @@ export class Win {
   }
 
   showOverlay() {
+    this.card.hide()
     this.overlay = true
     this.relayout()
   }
@@ -527,7 +625,7 @@ export class Win {
     this.overlayRun++
     this.overlay = false
     this.relayout()
-    this.activeContents?.focus()
+    this.focusPage()
   }
 
   command(cmd: UICommand) {
@@ -625,24 +723,51 @@ export class Win {
   async screenshot(full: boolean) {
     const wc = this.activeContents
     if (!wc) return
+    if (this.isCovered) return this.toast('Bu site odak bitene kadar kapalı')
     await new Promise((r) => setTimeout(r, 150)) // panel kapanıp sayfa yeniden görünsün
     try {
       const image = full ? await fullPageScreenshot(wc) : await wc.capturePage()
-      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }) })])
+      const png = image.toPNG()
+      await copyPng(png)
       let host = 'sayfa'
       try {
         host = new URL(wc.getURL()).hostname || host
       } catch {}
       const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '.')
       const file = path.join(app.getPath('downloads'), `Light ${host} ${stamp}.png`)
-      await fs.writeFile(file, image.toPNG())
+      await fs.writeFile(file, png)
+      this.lastShot = file
       this.toast(full ? 'Tam sayfa görüntüsü kopyalandı ve İndirilenler’e kaydedildi' : 'Ekran görüntüsü kopyalandı ve İndirilenler’e kaydedildi', {
-        label: 'Göster',
-        run: () => shell.showItemInFolder(file),
-      })
+        label: 'Düzenle',
+        run: () => this.command({ type: 'shot' }),
+      }, 9000)
     } catch (err) {
       this.toast('Ekran görüntüsü alınamadı: ' + (err as Error).message)
     }
+  }
+
+  // Düzenleyici: dosyanın yolunu arayüz bilmez, sadece görüntüyü alır ve yenisini geri verir
+  async readShot(): Promise<{ id: string; name: string; data: Uint8Array } | null> {
+    if (!this.lastShot) return null
+    const data = await fs.readFile(this.lastShot).catch(() => null)
+    return data && { id: this.lastShot, name: path.basename(this.lastShot), data }
+  }
+
+  async saveShot(id: string, data: Uint8Array): Promise<boolean> {
+    // Sadece bu pencerede çekilen son görüntünün üstüne ve sadece PNG yazılır
+    if (!id || id !== this.lastShot || !(data instanceof Uint8Array) || data.length < 8 || Buffer.from(data.subarray(0, 8)).toString('hex') !== '89504e470d0a1a0a') return false
+    const file = this.lastShot
+    try {
+      const temp = file + '.light-part'
+      await fs.writeFile(temp, data)
+      await fs.rename(temp, file)
+      await copyPng(data)
+    } catch (err) {
+      this.toast('Görüntü kaydedilemedi: ' + (err as Error).message)
+      return false
+    }
+    this.toast('Düzenlenen görüntü kaydedildi ve kopyalandı', { label: 'Göster', run: () => shell.showItemInFolder(file) }, 6000)
+    return true
   }
 
   toast(text: string, action?: { label: string; run: () => void }, duration = 4500) {
@@ -730,6 +855,7 @@ export class Win {
       try {
         prev = new URL(tab.url).origin
       } catch {}
+      tab.thumb = null
       if (origin !== prev) {
         tab.favicon = null
         tab.iconUrl = ''
@@ -800,6 +926,9 @@ export class Win {
       if (this.window.isDestroyed() || !tab.view || !this.tabs.includes(tab)) return
       this.closeTab(tab.id)
     })
+
+    // Örtülü sayfada video kendiliğinden başlarsa durdur
+    wc.on('media-started-playing', () => tab.covered && this.pauseMedia(wc))
 
     // Video ya da sayfa tam ekran olunca pencerenin tamamını kaplar.
     wc.on('enter-html-full-screen', () => {
@@ -930,10 +1059,22 @@ export class Win {
     menu.popup({ window: this.window })
   }
 
+  // Örtülü sayfaların yeri: arayüz odak ekranını buraya çizer
+  private coveredAreas(page: Rect) {
+    const shown = this.active && this.split?.includes(this.active) ? this.split : this.active ? [this.active] : []
+    const half = Math.floor((page.width - 8) / 2)
+    return shown.flatMap((t, i) => {
+      if (!t.covered) return []
+      const rect = shown.length < 2 ? page : i ? { ...page, x: page.x + half + 8, width: page.width - half - 8 } : { ...page, width: half }
+      return [{ site: t.covered, rect }]
+    })
+  }
+
   // ---------- Arayüze durum gönder ----------
 
   sendState() {
     if (this.window.isDestroyed()) return
+    if (this.updateCovers()) this.relayout()
     const tabs: TabInfo[] = this.tabs.map((tab) => {
       const wc = tab.wc
       const url = wc?.getURL() || tab.url
@@ -995,9 +1136,21 @@ export class Win {
       vpn: vpnState(),
       tor: this.tor ? torState() : null,
       torLevel: this.tor ? getSettings().torLevel : null,
+      tabPreview: getSettings().tabPreview,
+      focus: focusState(),
+      covered: this.coveredAreas(page),
     }
     this.window.webContents.send('state', state)
     this.onChange()
+  }
+}
+
+const hostLabel = (url: string) => {
+  try {
+    const u = new URL(url)
+    return u.host.replace(/^www\./, '') || u.protocol.replace(':', '')
+  } catch {
+    return ''
   }
 }
 

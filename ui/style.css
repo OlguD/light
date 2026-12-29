@@ -3427,9 +3427,25 @@ body.picking #scrim {
 .dl-media-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   padding: 6px 8px;
+}
+
+.dl-media-row .dl-main {
+  flex: 1;
+}
+
+.dl-media-row .chip {
+  flex: none;
+}
+
+.dl-thumb {
+  flex: none;
+  width: 40px;
+  height: 52px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  object-fit: cover;
 }
 
 /* ---------- YouTube kartı (indirme paneli) ---------- */
@@ -4323,6 +4339,542 @@ body.picking #scrim {
   }
 
   .art {
+    display: none;
+  }
+}
+
+/* ---------- Kesit ---------- */
+
+.dv-cut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  font-size: 12.5px;
+}
+
+.dv-range {
+  position: relative;
+  height: 24px;
+  margin-top: 10px;
+}
+
+.dv-range::before {
+  content: '';
+  position: absolute;
+  inset: 9px 14px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.14) var(--a, 0%), #7ea2ff var(--a, 0%), #7ea2ff var(--b, 100%), rgba(255, 255, 255, 0.14) var(--b, 100%));
+}
+
+/* Başlangıç tutamağı seçimin soluna, bitiş sağına yaslanır: kısa kesitte üst üste binmezler */
+.dv-range input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100% - 14px);
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  background: none;
+  pointer-events: none;
+}
+
+.dv-range input + input {
+  left: 14px;
+}
+
+.dv-range input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 22px;
+  border-radius: 6px 2px 2px 6px;
+  background: #f3f4f7;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
+
+.dv-range input + input::-webkit-slider-thumb {
+  border-radius: 2px 6px 6px 2px;
+}
+
+.dv-range input:focus-visible {
+  outline: none;
+}
+
+.dv-range input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.dv-times {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.dv-times input {
+  width: 82px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  user-select: text;
+}
+
+.dv-length {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* ---------- Odak modu ---------- */
+
+#focusp,
+#focus-btn,
+.cover {
+  --h: #ff9f7d;
+}
+
+#focusp {
+  width: 340px;
+}
+
+#focusp.running .when-off,
+#focusp:not(.running) .when-on {
+  display: none;
+}
+
+#focus-times {
+  display: flex;
+  margin: 0 18px 4px;
+}
+
+#focus-times button {
+  flex: 1;
+  padding: 0;
+  height: 28px;
+}
+
+#focus-sites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 170px;
+  overflow-y: auto;
+  padding: 2px 18px 10px;
+}
+
+.fsite {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 28px;
+}
+
+button.fsite:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.fsite.on {
+  background: color-mix(in srgb, var(--h) 24%, transparent);
+  color: color-mix(in srgb, var(--h) 35%, white);
+}
+
+#focus-form {
+  display: flex;
+  gap: 6px;
+  padding: 0 18px;
+}
+
+#focus-add {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+#focus-form .chip {
+  height: 30px;
+}
+
+#focus-msg {
+  padding: 6px 18px 0;
+  color: #ffb199;
+  font-size: 12px;
+}
+
+#focus-msg:empty {
+  display: none;
+}
+
+#focus-go,
+#focus-stop {
+  display: block;
+  width: calc(100% - 36px);
+  height: 38px;
+  margin: 14px 18px 0;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+#focus-go {
+  background: var(--h);
+  color: #20120c;
+}
+
+#focus-go:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--h) 82%, white);
+}
+
+#focus-go:disabled {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-2);
+}
+
+#focusp .hint {
+  padding-top: 12px;
+}
+
+#focus-stop {
+  background: rgba(255, 255, 255, 0.08);
+  font-variant-numeric: tabular-nums;
+}
+
+#focus-stop:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+#focus-stop:disabled {
+  color: var(--text-2);
+}
+
+.focus-now {
+  padding: 2px 18px 8px;
+}
+
+.focus-now b {
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.focus-now div {
+  height: 5px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.focus-now i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--h);
+}
+
+#focus-btn {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--h) 18%, transparent);
+  color: color-mix(in srgb, var(--h) 45%, white);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+#focus-btn:hover {
+  background: color-mix(in srgb, var(--h) 28%, transparent);
+}
+
+.cover {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  border-radius: 12px;
+  background: radial-gradient(620px 460px at 50% 38%, color-mix(in srgb, var(--h) 17%, transparent), transparent), #15161b;
+  text-align: center;
+  overflow: hidden;
+}
+
+.cover-ring {
+  position: relative;
+  width: 210px;
+  height: 210px;
+  margin-bottom: 26px;
+}
+
+.cover-ring svg {
+  width: 100%;
+  height: 100%;
+  rotate: -90deg;
+  stroke: rgba(255, 255, 255, 0.09);
+  stroke-width: 4;
+}
+
+.cover-ring .left {
+  stroke: var(--h);
+}
+
+.cover-time {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 44px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cover h1 {
+  font-size: 21px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.cover p {
+  max-width: 380px;
+  margin: 8px 0 20px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.cover > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* ---------- Ekran görüntüsü düzenleyici ---------- */
+
+#shot {
+  inset: 56px 32px 28px;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.shot-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 10px 12px;
+}
+
+.shot-tools {
+  display: flex;
+  gap: 2px;
+  margin-right: auto;
+}
+
+.shot-tools button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.shot-tools button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.shot-tools button.on {
+  background: #f3f4f7;
+  color: #12141a;
+}
+
+#shot-colors,
+#shot-sizes {
+  display: flex;
+  gap: 2px;
+}
+
+#shot[data-mode='blur'] #shot-colors,
+#shot[data-mode='blur'] #shot-sizes,
+#shot[data-mode='crop'] #shot-colors,
+#shot[data-mode='crop'] #shot-sizes {
+  visibility: hidden;
+}
+
+#shot-colors button,
+#shot-sizes button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+#shot-colors button::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+
+#shot-colors button:hover,
+#shot-sizes button:hover {
+  background: var(--hover);
+}
+
+#shot-colors [aria-pressed='true']::before {
+  box-shadow: 0 0 0 2px #24262d, 0 0 0 4px #f3f4f7;
+}
+
+#shot-sizes i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+
+#shot-sizes button:nth-child(2) i {
+  width: 9px;
+  height: 9px;
+}
+
+#shot-sizes button:nth-child(3) i {
+  width: 14px;
+  height: 14px;
+}
+
+#shot-sizes [aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+#shot-sizes [aria-pressed='true'] i {
+  background: var(--text);
+}
+
+.shot-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #101116;
+}
+
+#shot-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  padding: 16px 24px;
+}
+
+#shot-page {
+  position: relative;
+  flex: none;
+  margin: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+#shot[data-mode='move'] #shot-page {
+  cursor: default;
+}
+
+#shot[data-mode='text'] #shot-page {
+  cursor: text;
+}
+
+#shot-page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#shot-page textarea {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  outline: 2px dashed #9db0ff;
+  outline-offset: 5px;
+  border-radius: 1px;
+  background: rgba(16, 17, 22, 0.35);
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  user-select: text;
+}
+
+#shot-ink {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.shot-foot {
+  display: flex;
+  gap: 16px;
+  padding: 9px 16px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.shot-foot #shot-tip {
+  flex: 1;
+  color: var(--text);
+}
+
+#shot-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 980px) {
+  .shot-tools button {
+    font-size: 0;
+    gap: 0;
+  }
+
+  #shot-name {
     display: none;
   }
 }

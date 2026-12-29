@@ -129,6 +129,14 @@ export function onBlockedChange(cb: (wcId: number) => void) {
   changed = cb
 }
 
+// Kullanıcının indirmek istediği adresler: engel listesinde olsa da indirme durdurulmaz
+const wanted = new Set<string>()
+export function allowDownload(url: string) {
+  wanted.add(url.split('#')[0])
+  if (wanted.size > 3000) wanted.delete(wanted.values().next().value!)
+}
+const passed = new Set<number>() // yönlendirilince adres değişir, istek numarası aynı kalır
+
 // priv: gizli / Tor oturumu; istatistiğe adres yazılmaz
 export function enableKalkan(ses: Session, priv = false) {
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
@@ -136,6 +144,11 @@ export function enableKalkan(ses: Session, priv = false) {
     if (details.resourceType === 'mainFrame' && id !== undefined) {
       counts.delete(id) // yeni sayfa: sayaç sıfırlanır
       changed(id)
+    }
+    if (id === undefined && (wanted.has(details.url.split('#')[0]) || passed.has(details.id))) {
+      if (passed.size > 500) passed.clear()
+      passed.add(details.id)
+      return callback({})
     }
     if (!activeFor(id) || !/^(https?|wss?):/.test(details.url)) return callback({})
     const page = id === undefined ? undefined : webContents.fromId(id)

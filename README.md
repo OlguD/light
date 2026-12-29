@@ -35,6 +35,11 @@
 - **Tab sleeping**, session restore, pinned tabs, split view, tabs on top or on the side
 - **Images and videos** (⌥⌘G): everything on the page in one grid; open any of them full size, zoom, step through with the arrow keys, pick several and download them together
 - **YouTube downloads** (optional, off by default): Light fetches the open-source [yt-dlp](https://github.com/yt-dlp/yt-dlp) on first use, checks its developers' signature, and joins picture and sound itself, so ffmpeg isn't needed. Only download videos you own or have permission to save. Not available in Tor windows
+- **Videos from other sites**: open the downloads panel on a page with a video and pick a quality. Light recognises plain files, HLS and DASH streams by itself and joins picture and sound into one MP4. Copy-protected (DRM) and live streams aren't downloaded
+- **Clips**: on YouTube, Instagram and most other sites, pick a start and an end and only that part is downloaded, cut to the exact moment without re-encoding
+- **Tab previews**: rest the pointer on a tab to see a small picture of the page (kept in memory only)
+- **Focus mode** (⌥⌘O): cover distracting sites for 15 to 90 minutes. Open pages aren't closed or reloaded, just hidden and muted until the time is up
+- **Screenshot editor** (⌥⌘E): arrows, boxes, text, crop and blur. The blur is made of random blocks, so what's under it can't be recovered
 - **Design tools**: inspect any element (font, colors, contrast grade, spacing; click to copy clean CSS, hold ⌥ to measure the distance to the selected element), a magnified color picker, the page's palette and fonts, and a converter for JWT, Base64, URL, timestamps and JSON
 - **Storage and page info**: view, edit and delete a site's cookies, localStorage and sessionStorage; see the social share card, SEO checks, the site's technologies, server headers and load timings
 - **Developer mode**: switch between Local / Test / Live of the same page, JSON viewer, device preview, clear site data, full-page screenshots

@@ -76,6 +76,17 @@ interface UIState {
   vpn: VpnInfo
   tor: TorInfo | null // sadece Tor penceresinde
   torLevel: 'standard' | 'safer' | 'safest' | null
+  tabPreview: boolean
+  focus: FocusInfo
+  covered: { site: string; rect: Rect }[] // odak modunda örtülen, şu an görünür alanlar
+}
+
+interface FocusInfo {
+  active: boolean
+  sites: string[]
+  minutes: number
+  started: number
+  until: number
 }
 
 interface Snapshot {
@@ -89,7 +100,7 @@ interface EnvGroupData {
 }
 
 // Ana süreçten arayüze gelen komutlar
-type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' } | { type: 'picker' } | { type: 'design' } | { type: 'convert' } | { type: 'storage' } | { type: 'info' } | { type: 'gallery'; src?: string } | { type: 'downloads'; auto?: boolean }
+type UICommand = { type: 'palette'; text: string; newTab: boolean; at?: { x: number; y: number; width: number } } | { type: 'tools' } | { type: 'settings' } | { type: 'find' } | { type: 'kalkan' } | { type: 'vpn' } | { type: 'tor' } | { type: 'passwords' } | { type: 'import' } | { type: 'picker' } | { type: 'design' } | { type: 'convert' } | { type: 'storage' } | { type: 'info' } | { type: 'gallery'; src?: string } | { type: 'downloads'; auto?: boolean } | { type: 'focus' } | { type: 'shot' }
 
 type ToolName =
   | 'inspect'
@@ -100,6 +111,9 @@ type ToolName =
   | 'split'
   | 'shot-visible'
   | 'shot-full'
+  | 'tab-preview'
+  | 'focus-start'
+  | 'focus-stop'
   | 'devtools'
   | 'source'
   | 'incognito'
@@ -167,9 +181,16 @@ interface BrowserAPI {
   blockedDays(): Promise<{ day: string; n: number }[] | null>
   downloadAction(id: number, action: 'pause' | 'resume' | 'start' | 'cancel' | 'open' | 'show' | 'remove' | 'retry'): void
   addDownloads(urls: string[], fromPage: boolean): void
+  pageVideos(): Promise<PageVideos | null>
   clearDownloads(): void
   videoDetails(url: string): Promise<{ title: string; duration: number; thumb: string; options: VideoChoice[] } | { error: string }>
-  downloadVideo(url: string, option: string): void
+  downloadVideo(url: string, option: string, clip?: { start: number; end: number }): void
+  videoTime(): Promise<number> // sayfadaki videonun şu anki yeri, saniye
+  previewTab(id: number, anchor: Rect): void
+  hidePreview(): void
+  focusSites(sites: string[]): void
+  readShot(): Promise<{ id: string; name: string; data: Uint8Array } | null>
+  saveShot(id: string, data: Uint8Array): Promise<boolean>
   gallery(): Promise<GalleryData | null>
   downloadMedia(urls: string[]): void
   openDownloadsFolder(): void
@@ -262,6 +283,15 @@ interface MediaInfo {
   url: string
   name: string
   size: number // 0: bilinmiyor
+  stream?: boolean // HLS ya da DASH yayını
+  poster?: string // küçük resim
+}
+
+interface PageVideos {
+  page: string
+  list: MediaInfo[]
+  tool: string // ekrandaki video tanınmadı: yt-dlp ile denenecek sayfa
+  note: string // neden indirilemediği
 }
 
 interface DownloadInfo {

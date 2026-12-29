@@ -2,6 +2,7 @@
 // Hem parçalı (moof: YouTube ve DASH) hem düz MP4 okur; çıktı her oynatıcının açtığı düz MP4'tür (moov başta).
 
 import fsp from 'node:fs/promises'
+import { isTs, readTs } from './ts'
 
 interface Box {
   type: string
@@ -10,8 +11,9 @@ interface Box {
   end: number
 }
 
-interface Track {
+export interface Track {
   fh: fsp.FileHandle
+  kind: 'vide' | 'soun'
   timescale: number
   tkhd: Buffer
   mdhd: Buffer
@@ -20,6 +22,9 @@ interface Track {
   dinf: Buffer
   stsd: Buffer
   mediaTime: number // düzenleme listesi: baştan atlanan süre
+  base: number // ilk örneğin zamanı (dosya videonun ortasından başlıyorsa sıfır değil)
+  shown?: number // kesitte gösterilecek süre, saniye
+  delay?: number // iz, videodan bu kadar saniye sonra başlar
   size: number[]
   duration: number[]
   shift: number[] // gösterim zamanı farkı (ctts)
@@ -116,7 +121,8 @@ async function readTrack(fh: fsp.FileHandle, kind: 'vide' | 'soun'): Promise<Tra
     }
   }
   const t: Track = {
-    fh, tkhd, mdhd, mediaTime,
+    fh, kind, tkhd, mdhd, mediaTime,
+    base: 0,
     timescale: mdhd.readUInt32BE(mdhd[8] === 1 ? 28 : 20),
     hdlr: copy(moov, at('mdia/hdlr')),
     mediaHeader: copy(moov, at(kind === 'vide' ? 'mdia/minf/vmhd' : 'mdia/minf/smhd')),
@@ -141,6 +147,8 @@ async function readTrack(fh: fsp.FileHandle, kind: 'vide' | 'soun'): Promise<Tra
     for (const traf of boxes(moof, 8).filter((x) => x.type === 'traf')) {
       const tfhd = need(moof, 'tfhd', traf.body, traf.end)
       if (moof.readUInt32BE(tfhd.body + 4) !== id) continue
+      const tfdt = !t.size.length && find(moof, 'tfdt', traf.body, traf.end)
+      if (tfdt) t.base = moof[tfdt.body] === 1 ? Number(moof.readBigUInt64BE(tfdt.body + 4)) : moof.readUInt32BE(tfdt.body + 4)
       const flags = moof.readUInt32BE(tfhd.body) & 0xffffff
       let p = tfhd.body + 8
       let base = box.start
@@ -213,6 +221,36 @@ function readTable(b: Buffer, stbl: Box, t: Track) {
   }
 }
 
+// ---------- Kesit ----------
+
+// Sadece istenen saniyeleri bırakır. Görüntü önceki tam kareden çözülmek zorunda; aradaki fark
+// düzenleme listesine yazılır, oynatıcı tam istenen yerden başlar.
+function cut(t: Track, start: number, end: number) {
+  const from = start * t.timescale + t.mediaTime
+  const to = end * t.timescale + t.mediaTime
+  let first = 0
+  let last = 0
+  let origin = t.base
+  let any = false
+  for (let i = 0, at = t.base; i < t.size.length; at += t.duration[i++]) {
+    if (t.sync[i] && at + t.shift[i] <= from) {
+      first = i
+      origin = at
+    }
+    if (at < to) last = i + 1
+    if (at + t.shift[i] + t.duration[i] > from && at < to) any = true
+  }
+  if (first && t.sync.every(Boolean)) origin -= t.duration[--first] // ses, bir önceki parça olmadan çıtırtıyla başlar
+  if (!any || last <= first) throw new Error('Seçilen yer videonun dışında')
+  for (const k of ['size', 'duration', 'shift', 'offset'] as const) t[k] = t[k].slice(first, last)
+  t.sync = t.sync.slice(first, last)
+  t.mediaTime = Math.max(0, Math.round(from - origin))
+  const late = (origin + (t.shift[0] ?? 0) - from) / t.timescale
+  t.delay = first === 0 && late > 0.005 ? late : 0
+  if (t.delay) t.mediaTime = Math.max(0, t.shift[0])
+  t.shown = Math.min(end - start - t.delay, (sum(t.duration) - t.mediaTime) / t.timescale)
+}
+
 // ---------- Yazma ----------
 
 const box = (type: string, ...parts: Buffer[]) => {
@@ -242,13 +280,14 @@ const sum = (a: number[]) => a.reduce((s, x) => s + x, 0)
 
 function trackBox(t: Track, id: number, chunks: { count: number; at: number }[]) {
   const total = sum(t.duration)
-  const shown = Math.max(0, Math.round(((total - t.mediaTime) / t.timescale) * MOVIE_SCALE))
+  const shown = Math.max(0, Math.round((t.shown ?? (total - t.mediaTime) / t.timescale) * MOVIE_SCALE))
   // Süre alanları doldurulur (parçalı dosyada sıfır gelir); 32 bitlik biçim yazılır
   const tk = t.tkhd.subarray(t.tkhd[8] === 1 ? 44 : 32)
-  const tkhd = box('tkhd', u32(3, 0, 0, id, 0, shown), tk)
+  const tkhd = box('tkhd', u32(3, 0, 0, id, 0, shown + Math.round((t.delay ?? 0) * MOVIE_SCALE)), tk)
   const lang = t.mdhd.subarray(t.mdhd[8] === 1 ? 40 : 28)
   const mdhd = box('mdhd', u32(0, 0, 0, t.timescale, total), lang)
-  const edts = box('edts', box('elst', u32(0, 1, shown, t.mediaTime, 0x10000)))
+  const wait = Math.round((t.delay ?? 0) * MOVIE_SCALE)
+  const edts = box('edts', box('elst', wait ? u32(0, 2, wait, -1, 0x10000, shown, t.mediaTime, 0x10000) : u32(0, 1, shown, t.mediaTime, 0x10000)))
   const stsc: number[] = []
   chunks.forEach((c, i) => {
     if (stsc[stsc.length - 2] !== c.count) stsc.push(i + 1, c.count, 1)
@@ -269,16 +308,101 @@ function trackBox(t: Track, id: number, chunks: { count: number; at: number }[])
 }
 
 // Tek dosya (sadece ses) ya da görüntü + ses
-export async function mergeMp4(sources: { file: string; kind: 'vide' | 'soun' }[], out: string, signal?: AbortSignal) {
+export interface MergeSource {
+  file: string
+  kind: 'vide' | 'soun'
+  optional?: boolean // sessiz videoda ses izi olmayabilir
+  // Yayın parçalarının saati sıfırdan başlamaz. `at`: ilk parça videonun kaçıncı saniyesi (ses, görüntüyle aynı
+  // saati kullanır). `zero`: saatin sıfırı biliniyorsa saniye olarak.
+  at?: number
+  zero?: number
+}
+
+// Kesitin hangi baytları kapsadığı (dizini inmiş, içi boş düz MP4 için)
+export async function clipBytes(file: string, kinds: ('vide' | 'soun')[], clip: { start: number; end: number }) {
+  const fh = await fsp.open(file, 'r')
+  try {
+    const out: [number, number][] = []
+    for (const kind of kinds) {
+      const t = await readTrack(fh, kind)
+      cut(t, clip.start, clip.end)
+      const run = t.offset.map((o, i): [number, number] => [o, o + t.size[i]]).sort((a, b) => a[0] - b[0])
+      out.push(...run)
+    }
+    const joined: [number, number][] = []
+    for (const [a, b] of out.sort((x, y) => x[0] - y[0])) {
+      const last = joined.at(-1)
+      if (last && a - last[1] < 512 * 1024) last[1] = Math.max(last[1], b)
+      else joined.push([a, b])
+    }
+    return joined
+  } finally {
+    await fh.close()
+  }
+}
+
+// Başı inmiş bir MP4'ün izleri: süre ve görüntü boyutu
+export function describeMoov(moov: Buffer) {
+  const found = { duration: 0, width: 0, height: 0, video: false, audio: false }
+  for (const x of boxes(moov, 8)) {
+    if (x.type === 'mvhd') {
+      const v1 = moov[x.body] === 1
+      const scale = moov.readUInt32BE(x.body + (v1 ? 20 : 12))
+      found.duration = (v1 ? Number(moov.readBigUInt64BE(x.body + 24)) : moov.readUInt32BE(x.body + 16)) / (scale || 1)
+    }
+    if (x.type !== 'trak') continue
+    const h = find(moov, 'mdia/hdlr', x.body, x.end)
+    const kind = h && moov.toString('latin1', h.body + 8, h.body + 12)
+    if (kind === 'soun') found.audio = true
+    if (kind !== 'vide') continue
+    found.video = true
+    const tkhd = need(moov, 'tkhd', x.body, x.end)
+    found.width = moov.readUInt32BE(tkhd.end - 8) >>> 16
+    found.height = moov.readUInt32BE(tkhd.end - 4) >>> 16
+  }
+  return found
+}
+
+export async function mergeMp4(sources: MergeSource[], out: string, signal?: AbortSignal, clip?: { start: number; end: number }) {
   const files: fsp.FileHandle[] = []
   try {
     const tracks: Track[] = []
+    const streams = new Map<string, Track[]>()
+    let shift: number | null = null // yayının saatinden videonun saatine
+    let first: number | null = null
     for (const s of sources) {
       const fh = await fsp.open(s.file, 'r')
       files.push(fh)
-      tracks.push(await readTrack(fh, s.kind))
+      const head = Buffer.alloc(189)
+      await fh.read(head, 0, 189, 0)
+      let t: Track | undefined
+      if (isTs(head)) {
+        if (!streams.has(s.file)) {
+          const read = await readTs(s.file, s.file + '.cozuk')
+          files.push(read.fh)
+          streams.set(s.file, read.tracks)
+        }
+        t = streams.get(s.file)!.find((x) => x.kind === s.kind)
+      } else {
+        t = await readTrack(fh, s.kind).catch((err) => {
+          if (s.optional) return undefined
+          throw err
+        })
+      }
+      if (!t && s.optional) continue
+      if (!t) throw new Error(s.kind === 'vide' ? 'Dosyada görüntü yok' : 'Dosyada ses yok')
+      if (s.zero !== undefined) shift = -s.zero
+      else if (s.at !== undefined) shift ??= s.at - (t.base + (t.shift[0] ?? 0) - t.mediaTime) / t.timescale
+      if (shift !== null) {
+        t.base += Math.round(shift * t.timescale)
+        first ??= s.at ?? (t.base + (t.shift[0] ?? 0) - t.mediaTime) / t.timescale
+      }
+      tracks.push(t)
     }
+    // Bütün yayın: ses ve görüntünün başlangıç farkı korunur
+    if (first !== null) clip ??= { start: first, end: Infinity }
     for (const t of tracks) if (!t.size.length || t.offset.length !== t.size.length || t.duration.length !== t.size.length) throw new Error('MP4 örnekleri okunamadı')
+    if (clip) for (const t of tracks) cut(t, clip.start, clip.end)
 
     // Yarım saniyelik parçalar, zaman sırasına göre bir görüntü bir ses
     const plan: { track: number; from: number; to: number; time: number }[] = []
@@ -299,7 +423,7 @@ export async function mergeMp4(sources: { file: string; kind: 'vide' | 'soun' }[
     plan.sort((a, b) => a.time - b.time || a.track - b.track)
 
     const ftyp = box('ftyp', Buffer.from('isom'), u32(0x200), Buffer.from('isomiso2mp41'))
-    const movieDuration = Math.max(...tracks.map((t) => Math.round((sum(t.duration) / t.timescale) * MOVIE_SCALE)))
+    const movieDuration = Math.max(...tracks.map((t) => Math.round(((t.delay ?? 0) + (t.shown ?? sum(t.duration) / t.timescale)) * MOVIE_SCALE)))
     const mvhd = box('mvhd', u32(0, 0, 0, MOVIE_SCALE, movieDuration, 0x10000, 0x01000000, 0, 0), u32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000), Buffer.alloc(24), u32(tracks.length + 1))
     const build = (start: number) => {
       const chunks: { count: number; at: number }[][] = tracks.map(() => [])

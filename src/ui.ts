@@ -28,6 +28,8 @@ const storePanel = $('#store')
 const infoPanel = $('#info')
 const dlPanel = $('#dl')
 const galleryPanel = $('#gallery')
+const focusPanel = $('#focusp')
+const shotPanel = $('#shot')
 
 body.classList.toggle('mac', api.platform === 'darwin')
 body.classList.toggle('incognito', api.incognito)
@@ -71,7 +73,10 @@ function renderTabs(s: UIState) {
   const others = s.tabs.map((tab) => {
     const el = document.createElement('div')
     el.className = 'tab' + (tab.active ? ' active' : '') + (tab.pinned ? ' pinned' : '') + (tab.sleeping ? ' sleeping' : '')
-    el.title = tab.sleeping ? `${tab.title}\nUyuyor, tıklayınca yüklenir` : tab.title
+    el.dataset.tab = String(tab.id)
+    // Önizleme açıkken sistemin kendi ipucu ikinci bir kutu olarak çıkmasın
+    if (s.tabPreview) el.setAttribute('aria-label', tab.title)
+    else el.title = tab.sleeping ? `${tab.title}\nUyuyor, tıklayınca yüklenir` : tab.title
     el.innerHTML = `<span class="icon">${iconFor(tab)}</span><span class="title">${esc(tab.title)}</span>${tab.split ? SPLIT : ''}<button class="close" title="Kapat">${CLOSE}</button>`
     el.querySelector('img')?.addEventListener('error', (e) => ((e.target as HTMLElement).outerHTML = GLOBE))
     el.onmousedown = (e) => e.button === 0 && api.selectTab(tab.id)
@@ -93,6 +98,48 @@ function renderTabs(s: UIState) {
   $('#tab-count').textContent = String(s.tabs.length)
 }
 
+// ---------- Sekme önizlemesi ----------
+// Biraz bekleyince açılır; açıkken yan sekmeye geçince beklemeden değişir. Tıklayınca kapanır.
+
+let peekTab = -1
+let peekTimer = 0
+let peekOpen = false
+let peekClosed = 0
+
+function endPeek() {
+  clearTimeout(peekTimer)
+  if (peekOpen) {
+    peekClosed = Date.now()
+    api.hidePreview()
+  }
+  peekOpen = false
+}
+
+tabsEl.addEventListener('mouseover', (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('.tab')
+  const id = el ? Number(el.dataset.tab) : -1
+  if (id === peekTab) return
+  const quick = peekOpen || Date.now() - peekClosed < 300
+  clearTimeout(peekTimer)
+  peekTab = id
+  if (id < 0) return endPeek()
+  if (!state?.tabPreview || e.buttons) return
+  peekTimer = window.setTimeout(() => {
+    const now = tabsEl.querySelector<HTMLElement>(`.tab[data-tab="${id}"]`)
+    if (!now || body.classList.contains('overlay')) return
+    const r = now.getBoundingClientRect()
+    peekOpen = true
+    api.previewTab(id, { x: r.x, y: r.y, width: r.width, height: r.height })
+  }, quick ? 40 : 450)
+})
+tabsEl.addEventListener('mouseleave', () => {
+  peekTab = -1
+  endPeek()
+})
+tabsEl.addEventListener('mousedown', endPeek, true)
+tabsEl.addEventListener('contextmenu', endPeek, true)
+tabsEl.addEventListener('wheel', endPeek, { passive: true })
+
 // Kapatma düğmesi: basılı tutarken sekmeler yeniden çizilse bile çalışsın diye bırakışta bakılır.
 document.addEventListener('mouseup', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('.tab .close')
@@ -109,7 +156,7 @@ function render(s: UIState) {
 
   // Sekmeler: sadece bir şey değiştiyse yeniden çizilir; yoksa basılmakta olan düğme
   // yarı yolda silinir ve tıklama kaybolur.
-  const key = JSON.stringify(s.tabs)
+  const key = JSON.stringify(s.tabs) + s.tabPreview
   if (key !== tabsKey) renderTabs(s)
   tabsKey = key
 
@@ -281,7 +328,11 @@ function hidePalette() {
 
 function hidePanels() {
   hidePalette()
-  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel, designPanel, convPanel, pickerEl, storePanel, infoPanel, dlPanel, galleryPanel]) p.hidden = true
+  for (const p of [tools, kalkanPanel, vpnPanel, torPanel, pwPanel, impPanel, settingsPanel, designPanel, convPanel, pickerEl, storePanel, infoPanel, dlPanel, galleryPanel, focusPanel]) p.hidden = true
+  if (!shotPanel.hidden) {
+    shotPanel.hidden = true
+    closeShot()
+  }
   if (galleryItems.length) closeGallery()
   body.classList.remove('picking')
   pick = null
@@ -643,6 +694,7 @@ function renderSettings() {
           ? 'Bağlanamadı. Tünel dönene kadar sayfalar açılmaz.'
           : 'Kapalı. Siteler gerçek IP adresini görüyor.'
 
+  setSwitch('#set-preview', s.tabPreview)
   setSwitch('#set-dev', s.devMode)
   setSwitch('#set-dl-sort', s.downloads.sort)
   setSwitch('#set-video', s.videoTool.enabled)
@@ -683,6 +735,7 @@ $('#set-video').onclick = () => api.tool('video-tool', state!.videoTool.enabled 
 $('#set-dl-sort').onclick = () => api.tool('dl-set', `sort:${state!.downloads.sort ? 'off' : 'on'}`)
 for (const b of Array.from(settingsPanel.querySelectorAll<HTMLButtonElement>('.dl-seg button')))
   b.onclick = () => api.tool('dl-set', `${b.parentElement!.dataset.key}:${b.dataset.arg}`)
+$('#set-preview').onclick = () => api.tool('tab-preview', state!.tabPreview ? 'off' : 'on')
 $('#set-dev').onclick = () => api.tool('dev-mode', state!.devMode ? 'off' : 'on')
 settingsPanel.querySelectorAll<HTMLButtonElement>('#sleep-seg button').forEach((b) => {
   b.onclick = () => api.tool('sleep', Number(b.dataset.arg))
@@ -1769,7 +1822,7 @@ function showMedia(k: number) {
     v.src = i.view
     stage.replaceChildren(v)
   } else {
-    stage.innerHTML = `${i.poster ? `<img src="${esc(i.poster)}" alt="" />` : ''}<p class="empty">Bu video parça parça yayınlanıyor, sayfada izleyebilirsin.${state?.video ? '<button class="chip primary" id="gv-video">İndirme seçenekleri</button>' : ' Tek dosya olarak indirilemiyor.'}</p>`
+    stage.innerHTML = `${i.poster ? `<img src="${esc(i.poster)}" alt="" />` : ''}<p class="empty">Bu video parça parça yayınlanıyor, sayfada izleyebilirsin.${state?.video ? '<button class="chip primary" id="gv-video">İndirme seçenekleri</button>' : ' İndirmek için indirme panelini aç (⌥⌘L).'}</p>`
     const b = document.getElementById('gv-video')
     if (b) b.onclick = () => openDownloads()
   }
@@ -2211,6 +2264,21 @@ async function openDownloads(auto = false) {
   // Kendiliğinden açılırken kullanıcının açtığı başka paneli kapatma
   if (auto && body.classList.contains('overlay')) return
   hidePanels()
+  // Ekrandaki video, sayfa gizlenmeden önce okunmaya başlar
+  const run = ++pageRun
+  const tab = state?.tabs.find((t) => t.active)?.url ?? ''
+  if (!auto) picked = ''
+  if (!auto || (pageInfo && pageInfo.page !== tab.split('#')[0])) {
+    pageInfo = null
+    videoAsked = ''
+    pageBusy = !!state?.media.length || /^https:\/\/(www\.)?instagram\.com\//.test(tab)
+    api.pageVideos().catch(() => null).then((r) => {
+      if (run !== pageRun) return
+      pageInfo = r
+      pageBusy = false
+      if (!dlPanel.hidden) renderDownloads()
+    })
+  }
   dlList = await api.downloads()
   if (!(await openOverlay())) return
   renderDownloads()
@@ -2388,14 +2456,107 @@ function updateRow(row: HTMLElement, d: DownloadInfo) {
 let videoAsked = '' // kaliteleri istenen adres
 let videoData: Awaited<ReturnType<typeof api.videoDetails>> | null = null
 let videoHtml = ''
+let pageInfo: PageVideos | null = null // YouTube dışındaki sayfalarda bulunan videolar
+let pageBusy = false
+let pageRun = 0
+let picked = ''
+let quality = { video: '', label: '' } // bu videoda elle seçilen kalite
+// Kartta gösterilen video
+const currentVideo = () => state?.video || (pageInfo ? picked || pageInfo.tool || pageInfo.list[0]?.url : '') || ''
+const needsTool = () => !!state?.video || (!!pageInfo?.tool && currentVideo() === pageInfo.tool)
 // Son seçilen kalite hatırlanır; bu videoda yoksa ona en yakın düşük kalite
 function chosenVideo(options: VideoChoice[]) {
   const want = localStorage.getItem('video-kalite') ?? '1080p'
-  if (want === 'ses') return options.find((o) => o.audio)!
+  const sound = options.find((o) => o.audio)
+  if (want === 'ses' && sound) return sound
   const height = (label: string) => (label === '4K' ? 2160 : parseInt(label))
   const videos = options.filter((o) => !o.audio)
-  return videos.find((o) => height(o.label) <= height(want)) ?? videos.at(-1) ?? options[0]
+  const own = quality.video === videoAsked && videos.find((o) => o.label === quality.label)
+  // Her oynatıcının açmadığı biçimler ancak bilerek seçilince (4K ve 1440p seçimi hatırlanır)
+  const exact = videos.find((o) => o.label === want && (!o.note || height(want) > 1080))
+  const safe = videos.filter((o) => !o.note)
+  const from = safe.length ? safe : videos
+  return own || exact || (from.find((o) => height(o.label) <= height(want)) ?? from.at(-1) ?? options[0])
 }
+
+// ---------- Kesit ----------
+
+let clip: { url: string; start: number; end: number } | null = null
+const videoLength = () => (videoData && !('error' in videoData) ? videoData.duration : 0)
+// 65.5 → "1:05,5"
+function clipText(s: number) {
+  const t = Math.round(s * 10) / 10
+  const h = Math.floor(t / 3600)
+  const m = Math.floor(t / 60) % 60
+  const [whole, tenth] = (t % 60).toFixed(1).split('.')
+  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${whole.padStart(2, '0')}${tenth === '0' ? '' : ',' + tenth}`
+}
+// "1:05", "1:02:03,5" ya da "95" → saniye; anlaşılmazsa null
+function clipSeconds(text: string) {
+  const m = text.trim().replace(',', '.').match(/^(?:(?:(\d+):)?(\d{1,3}):)?(\d{1,5}(?:\.\d+)?)$/)
+  if (!m || (m[2] && Number(m[3]) >= 60) || (m[1] && Number(m[2]) >= 60)) return null
+  return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3])
+}
+async function toggleClip() {
+  if (clip) clip = null
+  else {
+    const url = currentVideo()
+    const length = videoLength()
+    const at = Math.floor(await api.videoTime())
+    if (currentVideo() !== url || !length) return
+    const start = at < length - 1 ? at : 0
+    clip = { url, start, end: Math.min(length, start + 30) }
+  }
+  renderVideo()
+}
+function setClip(which: 'start' | 'end', value: number) {
+  if (!clip) return
+  const length = videoLength()
+  if (which === 'start') {
+    clip.start = Math.max(0, Math.min(value, length - 1))
+    if (clip.end < clip.start + 1) clip.end = Math.min(length, clip.start + 1)
+  } else {
+    clip.end = Math.max(1, Math.min(value, length))
+    if (clip.start > clip.end - 1) clip.start = Math.max(0, clip.end - 1)
+  }
+  syncClip()
+}
+// Değerler yerinde güncellenir; sürüklenen tutamak yeniden çizilip elden kaçmasın
+function syncClip() {
+  if (!videoData || 'error' in videoData) return
+  const o = chosenVideo(videoData.options)
+  const box = $('#dl-video')
+  const size = box.querySelector<HTMLElement>('.dv-get span')
+  if (size) setText(size, clip && o.size ? `yaklaşık ${fmtSize((o.size * (clip.end - clip.start)) / videoLength())}` : o.size ? fmtSize(o.size) : '')
+  if (!clip) return
+  for (const k of ['start', 'end'] as const) {
+    const range = box.querySelector<HTMLInputElement>(`.dv-range [data-r="${k}"]`)
+    const field = box.querySelector<HTMLInputElement>(`.dv-times [data-f="${k}"]`)
+    if (!range || !field) return
+    range.value = String(clip[k])
+    range.setAttribute('aria-valuetext', clipText(clip[k]))
+    if (document.activeElement !== field) field.value = clipText(clip[k])
+  }
+  const track = box.querySelector<HTMLElement>('.dv-range')!
+  track.style.setProperty('--a', (clip.start / videoLength()) * 100 + '%')
+  track.style.setProperty('--b', (clip.end / videoLength()) * 100 + '%')
+  const long = Math.round((clip.end - clip.start) * 10) / 10
+  setText(box.querySelector('.dv-length')!, long < 60 ? `${String(long).replace('.', ',')} sn` : fmtTime(long))
+}
+$('#dl-video').addEventListener('input', (e) => {
+  const el = e.target as HTMLInputElement
+  if (el.dataset.r) setClip(el.dataset.r as 'start' | 'end', Number(el.value))
+})
+$('#dl-video').addEventListener('change', (e) => {
+  const el = e.target as HTMLInputElement
+  const s = el.dataset.f ? clipSeconds(el.value) : null
+  if (s !== null) setClip(el.dataset.f as 'start' | 'end', s)
+  if (el.dataset.f && clip) el.value = clipText(clip[el.dataset.f as 'start' | 'end'])
+})
+$('#dl-video').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.target as HTMLElement).dataset.f) (e.target as HTMLElement).blur()
+})
+
 async function askVideo(url: string) {
   videoAsked = url
   videoData = null
@@ -2406,19 +2567,22 @@ async function askVideo(url: string) {
   if (!dlPanel.hidden) renderVideo()
 }
 function renderVideo() {
-  const url = state?.video ?? ''
+  const url = currentVideo()
   const tool = state?.videoTool
   const box = $('#dl-video')
-  box.hidden = !url
+  const waiting = !url && pageBusy ? 'Sayfadaki videoya bakılıyor' : !url ? (pageInfo?.note ?? '') : ''
+  box.hidden = !url && !waiting
+  if (waiting) box.innerHTML = videoHtml = `<p>${esc(waiting)}</p>${pageBusy ? '<div class="dv-bar wait"><i style="width:100%"></i></div>' : ''}`
   if (!url || !tool) return
   if (videoAsked && videoAsked !== url) {
     videoAsked = ''
     videoData = null
   }
+  if (clip && clip.url !== url) clip = null
   let html = ''
-  if (!tool.enabled) html = '<p>Bu videoyu indirmek için açık kaynak yt-dlp aracı gerekiyor. Bir kez iner, istediğinde Ayarlar’dan silebilirsin. Kendi videoların ve indirme iznin olanlar için kullan.</p><button class="chip primary" data-v="on">Aracı kur</button>'
-  else if (tool.status === 'downloading') html = `<p>${esc(tool.step)}</p><div class="dv-bar${tool.progress >= 100 ? ' wait' : ''}"><i style="width:${tool.progress}%"></i></div>`
-  else if (tool.status === 'error') html = `<p>Araç kurulamadı: ${esc(tool.error)}</p><button class="chip" data-v="on">Tekrar dene</button>`
+  if (needsTool() && !tool.enabled) html = '<p>Bu videoyu indirmek için açık kaynak yt-dlp aracı gerekiyor. Bir kez iner, istediğinde Ayarlar’dan silebilirsin. Kendi videoların ve indirme iznin olanlar için kullan.</p><button class="chip primary" data-v="on">Aracı kur</button>'
+  else if (needsTool() && tool.status === 'downloading') html = `<p>${esc(tool.step)}</p><div class="dv-bar${tool.progress >= 100 ? ' wait' : ''}"><i style="width:${tool.progress}%"></i></div>`
+  else if (needsTool() && tool.status === 'error') html = `<p>Araç kurulamadı: ${esc(tool.error)}</p><button class="chip" data-v="on">Tekrar dene</button>`
   else if (!videoAsked) {
     askVideo(url)
     return
@@ -2429,49 +2593,58 @@ function renderVideo() {
     const videos = options.filter((o) => !o.audio)
     const o = chosenVideo(options)
     const warning = !o.audio && o.note ? `${o.label} QuickTime’da açılmayabilir, Light ya da VLC ile izle` : ''
-    html = `<div class="dv-top"><img src="${esc(thumb)}" alt="" /><div><b title="${esc(title)}">${esc(title)}</b>${duration ? `<span>${fmtTime(duration)}</span>` : ''}</div></div>
-      <div class="seg dv-seg" role="group" aria-label="Kalite">${videos.map((v) => `<button data-q="${v.label}" class="${v === o ? 'on' : ''}" aria-pressed="${v === o}">${v.label}</button>`).join('')}<button data-q="ses" class="${o.audio ? 'on' : ''}" aria-pressed="${o.audio}">Ses</button></div>
-      <button class="dv-get" data-id="${esc(o.id)}">İndir <span>${fmtSize(o.size)}</span></button>
+    html = `<div class="dv-top">${thumb ? `<img src="${esc(thumb)}" alt="" />` : ''}<div><b title="${esc(title)}">${esc(title)}</b>${duration ? `<span>${fmtTime(duration)}</span>` : ''}</div></div>
+      ${options.length > 1 ? `<div class="seg dv-seg" role="group" aria-label="Kalite">${videos.map((v) => `<button data-q="${v.label}" class="${v === o ? 'on' : ''}" aria-pressed="${v === o}">${v.label}</button>`).join('')}${options.some((v) => v.audio) ? `<button data-q="ses" class="${o.audio ? 'on' : ''}" aria-pressed="${o.audio}">Ses</button>` : ''}</div>` : ''}
+      ${duration >= 2 ? `<div class="dv-cut">Sadece bir bölümünü indir <button class="switch" data-v="clip" role="switch" aria-checked="${!!clip}" aria-label="Sadece bir bölümünü indir"></button></div>` : ''}
+      ${clip ? `<div class="dv-range"><input type="range" data-r="start" min="0" max="${duration}" step="1" aria-label="Başlangıç" /><input type="range" data-r="end" min="0" max="${duration}" step="1" aria-label="Bitiş" /></div>
+      <div class="dv-times"><input data-f="start" aria-label="Başlangıç zamanı" spellcheck="false" autocomplete="off" /><span class="dv-length"></span><input data-f="end" aria-label="Bitiş zamanı" spellcheck="false" autocomplete="off" /></div>` : ''}
+      <button class="dv-get" data-id="${esc(o.id)}">İndir <span></span></button>
       ${warning ? `<p class="dv-note">${esc(warning)}</p>` : ''}`
   }
-  if (html === videoHtml) return
-  const focus = (document.activeElement as HTMLElement | null)?.dataset.q
+  if (html === videoHtml) return syncClip()
+  const old = document.activeElement as HTMLElement | null
+  const focus = old?.dataset.q ? `[data-q="${old.dataset.q}"]` : old?.dataset.v === 'clip' ? '[data-v="clip"]' : ''
   box.innerHTML = videoHtml = html
-  if (focus) box.querySelector<HTMLElement>(`[data-q="${focus}"]`)?.focus()
+  syncClip()
+  if (focus) box.querySelector<HTMLElement>(focus)?.focus()
 }
 $('#dl-video').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('button')
-  if (!b || !state?.video) return
+  if (!b || !currentVideo()) return
   if (b.dataset.v === 'on') api.tool('video-tool', 'on')
-  if (b.dataset.v === 'retry') askVideo(state.video)
+  if (b.dataset.v === 'retry') askVideo(currentVideo())
+  if (b.dataset.v === 'clip') toggleClip()
   if (b.dataset.q) {
     localStorage.setItem('video-kalite', b.dataset.q)
+    quality = { video: videoAsked, label: b.dataset.q }
     renderVideo()
   }
   if (b.dataset.id) {
-    api.downloadVideo(state.video, b.dataset.id)
+    api.downloadVideo(currentVideo(), b.dataset.id, clip ? { start: clip.start, end: clip.end } : undefined)
     $('#dl-list').scrollTop = 0
   }
 })
 
-// Etkin sayfada yakalanan video ve sesler
+// Sayfadaki diğer videolar: seçilen, yukarıdaki karta geçer
 let mediaHtml = ''
 function renderMedia() {
-  const list = state?.media ?? []
+  const list = (pageInfo?.list ?? []).filter((m) => m.url !== currentVideo())
   const box = $('#dl-media')
-  box.hidden = !list.length
-  const html = list.length
-    ? '<h3>Bu sayfada</h3>' +
-      list
-        .map((m, i) => `<div class="dl-media-row"><div class="dl-main"><span class="dl-name" title="${esc(m.url)}">${esc(m.name)}</span>${m.size ? `<div class="dl-meta">${fmtSize(m.size)}</div>` : ''}</div><button class="chip" data-i="${i}" aria-label="${esc(m.name)} dosyasını indir">İndir</button></div>`)
-        .join('')
-    : ''
+  box.hidden = !list.length || !!state?.video
+  const html =
+    '<h3>Bu sayfadaki diğerleri</h3>' +
+    list
+      .map((m) => `<div class="dl-media-row">${m.poster ? `<img class="dl-thumb" src="${esc(m.poster)}" alt="" />` : ''}<div class="dl-main"><div class="dl-name" title="${esc(m.name)}">${esc(m.name.replace(/\.\w{2,4}$/, ''))}</div>${m.size ? `<div class="dl-meta">${fmtSize(m.size)}</div>` : ''}</div><button class="chip" data-pick="${esc(m.url)}" aria-label="${esc(m.name)}: seç">Seç</button></div>`)
+      .join('')
   if (html !== mediaHtml) box.innerHTML = mediaHtml = html
 }
 $('#dl-media').addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]')
-  const m = b && state?.media[Number(b.dataset.i)]
-  if (m) api.addDownloads([m.url], true)
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-pick]')
+  if (!b) return
+  picked = b.dataset.pick!
+  renderVideo()
+  renderMedia()
+  $('#dl-video').scrollIntoView({ block: 'nearest' })
 })
 
 function toggleAddForm(open: boolean) {
@@ -2556,13 +2729,14 @@ api.downloads().then((list) => {
 // ---------- Bildirim ----------
 
 let toastTimer = 0
-function showToast(text: string, action?: { id: string; label: string }, duration = 4500) {
+function showToast(text: string, action?: { id: string; label: string; run?: () => void }, duration = 4500) {
   const toast = $('#toast')
   $('#toast-text').textContent = text
   const btn = $<HTMLButtonElement>('#toast-action')
   btn.textContent = action?.label ?? ''
   btn.onclick = () => {
-    if (action) api.toastAction(action.id)
+    if (action?.run) action.run()
+    else if (action) api.toastAction(action.id)
     toast.hidden = true
   }
   toast.hidden = false
