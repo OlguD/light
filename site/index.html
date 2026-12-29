@@ -960,6 +960,9 @@
         .c4 {
           grid-column: span 6;
         }
+        .c8 + .c4.solo {
+          grid-column: span 12;
+        }
       }
 
       @media (max-width: 760px) {
@@ -1096,7 +1099,7 @@
             <h3 data-i18n="p4.title">Everyday things, ready</h3>
             <p data-i18n="p4.text">Switch over without leaving anything behind.</p>
             <ul>
-              <li data-i18n="p4.a">Fast download manager</li>
+              <li data-i18n="p4.a">Fast downloads, videos included</li>
               <li data-i18n="p4.b">Password manager and bookmarks</li>
               <li data-i18n="p4.c">Import from Chrome, Brave, Edge and Arc</li>
             </ul>
@@ -1218,6 +1221,20 @@
             </div>
             <div class="media"><img src="img/yan-sekmeler.webp" width="1600" height="1042" loading="lazy" data-i18n-alt="alt.side" alt="Tabs listed vertically on the left" /></div>
           </article>
+          <article class="tile c6">
+            <div class="txt">
+              <h3 data-i18n="t.preview.title">See a tab before you switch</h3>
+              <p data-i18n="t.preview.text">Rest the pointer on a tab and a small picture of the page appears. Pictures stay in memory and are never written to disk.</p>
+            </div>
+            <div class="media"><img src="img/onizleme.webp" width="1600" height="994" loading="lazy" data-i18n-alt="alt.preview" alt="A small preview of a video page under its tab" /></div>
+          </article>
+          <article class="tile c6">
+            <div class="txt">
+              <h3 data-i18n="t.focus.title">Focus mode</h3>
+              <p data-i18n="t.focus.text">Pick the sites that distract you and how long, from 15 to 90 minutes. Open pages are covered and muted, then come back exactly as you left them.</p>
+            </div>
+            <div class="media"><img src="img/odak.webp" width="2560" height="1590" loading="lazy" data-i18n-alt="alt.focus" alt="A covered site with 24:57 left on the focus timer" /></div>
+          </article>
         </div>
       </section>
 
@@ -1266,15 +1283,31 @@
             <div class="media"><img src="img/arac-depolama.webp" width="2246" height="2424" loading="lazy" data-i18n-alt="alt.storage" alt="Editing a localStorage value" /></div>
           </article>
 
+          <article class="tile c6" style="--c: #5b6fe0">
+            <div class="txt">
+              <span class="chip" data-i18n="tools.chip.video">Whole or a part</span>
+              <h3 data-i18n="t.video.title">Save a video, or just a part of it</h3>
+              <p data-i18n="t.video.text">Open the downloads panel on a page with a video. Pick a quality or only the sound, then set a start and an end. Works on Instagram, X, TikTok, Reddit and most other sites, and on YouTube with one optional helper. Copy-protected and live videos can’t be saved.</p>
+            </div>
+            <div class="media"><img src="img/video-bolum.webp" width="932" height="922" loading="lazy" data-i18n-alt="alt.video" alt="The video card: 1080p selected, a 27-second part marked between 0:21 and 0:48" /></div>
+          </article>
           <article class="tile c6" style="--c: #2d63d8">
             <div class="txt">
-              <span class="chip" data-i18n="tools.chip.fast">Up to 8× faster</span>
-              <h3 data-i18n="t.dl.title">Downloads over eight connections</h3>
-              <p data-i18n="t.dl.text">Large files are split into parts that download at the same time. When a connection finishes, it takes over half of the largest part left. Pause and resume, even after a restart.</p>
+              <span class="chip" data-i18n="tools.chip.fast">Up to 6 connections</span>
+              <h3 data-i18n="t.dl.title">Fast downloads</h3>
+              <p data-i18n="t.dl.text">Large files arrive over up to six connections at once. When a connection finishes, it takes over half of the largest part left. Pause and resume, even after a restart.</p>
             </div>
-            <div class="media"><img src="img/indirme.webp" width="2150" height="1546" loading="lazy" data-i18n-alt="alt.dl" alt="The downloads panel: one file at 4 MB/s over 8 connections, one paused, one finished" /></div>
+            <div class="media"><img src="img/indirme.webp" width="932" height="858" loading="lazy" data-i18n-alt="alt.dl" alt="The downloads panel: one file arriving in six parts at 12 MB/s, one paused, one finished" /></div>
           </article>
-          <article class="tile c6">
+
+          <article class="tile c8">
+            <div class="txt">
+              <h3 data-i18n="t.shot.title">Mark up a screenshot</h3>
+              <p data-i18n="t.shot.text">Add arrows, boxes and text, crop, and hide what others shouldn’t see. The blur is made of random blocks, so what’s under it can’t be recovered from the picture.</p>
+            </div>
+            <div class="media"><img src="img/duzenleyici.webp" width="2560" height="1590" loading="lazy" data-i18n-alt="alt.shot" alt="The screenshot editor: email addresses hidden, a failed payment marked with a box and an arrow" /></div>
+          </article>
+          <article class="tile c4 solo">
             <div class="txt">
               <h3 data-i18n="t.info.title">Page info</h3>
               <p data-i18n="t.info.text">The card people will see when the link is shared, SEO checks, the technologies behind the site and how fast it loaded.</p>
@@ -1311,7 +1344,7 @@
             <ul>
               <li><span data-i18n="in.a">Design and developer tools</span> <small data-i18n="in.a2">built in</small></li>
               <li data-i18n="in.b">Private windows</li>
-              <li data-i18n="in.c">Developer tools</li>
+              <li data-i18n="in.c">Video and clip downloads</li>
               <li><span data-i18n="in.d">Ad and tracker blocker</span> <small data-i18n="in.d2">on by default</small></li>
               <li data-i18n="in.e">VPN and a Tor window</li>
               <li data-i18n="in.f">Password manager and bookmarks</li>
@@ -1415,7 +1448,7 @@
         'p3.c': 'Bölünmüş ekran ve DevTools',
         'p4.title': 'Günlük işler hazır',
         'p4.text': 'Taşındığında hiçbir şeyini geride bırakmazsın.',
-        'p4.a': 'Hızlı indirme yöneticisi',
+        'p4.a': 'Hızlı indirme, videolar dahil',
         'p4.b': 'Şifre yöneticisi ve yer imleri',
         'p4.c': "Chrome, Brave, Edge ve Arc'tan aktarma",
         'closer.title': 'Yakından bak',
@@ -1459,7 +1492,8 @@
         'tools.intro': 'Normalde eklenti olarak kurduğun araçlar, Light’ın kendi kodunda. Dışarıdan kod yok, ayrıca güncellenecek bir şey yok.',
         'tools.chip.design': 'Tasarımcılar için',
         'tools.chip.dev': 'Yazılımcılar için',
-        'tools.chip.fast': '8 kata kadar hızlı',
+        'tools.chip.fast': '6 bağlantıya kadar',
+        'tools.chip.video': 'Tamamı ya da bir bölümü',
         'tools.chip.ghost': 'Tor penceresi',
         't.inspect.title': 'Her öğeyi incele',
         't.inspect.text': 'Üzerine gel: font, renkler, kontrast notu ve boşluklar görünsün. Tıkla: temiz CSS kopyalansın. Bir öğe seçiliyken ⌥ basılı tutup başkasına gel, aradaki mesafe piksel olarak çizilsin.',
@@ -1471,8 +1505,20 @@
         't.convert.text': 'Ne olursa yapıştır. Token bitiş tarihiyle çözülür, zaman damgası tarihe döner, JSON düzenlenir.',
         't.storage.title': 'Çerezler ve depolama',
         't.storage.text': 'Bir sitenin çerezlerini, localStorage ve sessionStorage kayıtlarını gör, düzenle, ekle, sil.',
-        't.dl.title': 'Sekiz bağlantıyla indirme',
-        't.dl.text': 'Büyük dosyalar parçalara bölünüp aynı anda iner. Biten bağlantı, kalan en büyük parçanın yarısını devralır. Durdur, devam et; Light yeniden açılsa bile.',
+        't.dl.title': 'Hızlı indirme',
+        't.dl.text': 'Büyük dosyalar altıya kadar bağlantıyla, parça parça aynı anda iner. Biten bağlantı, kalan en büyük parçanın yarısını devralır. Durdur, devam et; Light yeniden açılsa bile.',
+        't.video.title': 'Videoyu ya da sadece bir bölümünü indir',
+        't.video.text': 'Videolu bir sayfada indirme panelini aç. Kaliteyi ya da sadece sesi seç, istersen başlangıç ve bitişi ayarla. Instagram, X, TikTok, Reddit ve çoğu sitede çalışır. YouTube için isteğe bağlı bir araç kurulur. Kopya korumalı videolar ve canlı yayınlar inmez.',
+        't.shot.title': 'Ekran görüntüsünü işaretle',
+        't.shot.text': 'Ok, kutu ve yazı ekle, kırp, başkalarının görmemesi gerekeni gizle. Bulanıklık rastgele karelerden oluşur, altındaki yazı görüntüden geri çıkarılamaz.',
+        't.preview.title': 'Sekmeye geçmeden gör',
+        't.preview.text': 'İmleci bir sekmenin üzerinde beklet, sayfanın küçük görüntüsü çıksın. Görüntüler bellekte durur, diske hiç yazılmaz.',
+        't.focus.title': 'Odak modu',
+        't.focus.text': 'Dikkatini dağıtan siteleri ve süreyi seç, 15 dakikadan 90 dakikaya kadar. Açık sayfalar örtülür ve sesi kapanır, süre bitince bıraktığın gibi geri gelir.',
+        'alt.video': 'Video kartı: 1080p seçili, 0:21 ile 0:48 arasındaki 27 saniyelik bölüm işaretli',
+        'alt.shot': 'Ekran görüntüsü düzenleyici: e-posta adresleri gizli, başarısız ödeme kutu ve okla işaretli',
+        'alt.preview': 'Video sayfasının sekmesinin altında çıkan küçük önizleme',
+        'alt.focus': 'Odak süresinde 24:57 kalmış, örtülü bir site',
         't.info.title': 'Sayfa bilgisi',
         't.info.text': 'Link paylaşılınca görünecek kart, SEO kontrolleri, sitenin arkasındaki teknolojiler ve ne kadar hızlı yüklendiği.',
         't.ghost.title': 'Hayalet modu',
@@ -1487,7 +1533,7 @@
         'alt.colors': 'On beş renk ve üç fonttan oluşan sayfa paleti',
         'alt.convert': 'Başlığı, içeriği ve bitiş tarihiyle çözülmüş bir JWT',
         'alt.storage': 'Bir localStorage değerini düzenlemek',
-        'alt.dl': 'İndirilenler paneli: biri 8 bağlantıyla 4 MB/sn iniyor, biri durdurulmuş, biri bitmiş',
+        'alt.dl': 'İndirilenler paneli: biri altı parça hâlinde 12 MB/sn hızla iniyor, biri durdurulmuş, biri bitmiş',
         'alt.info': 'Sayfa bilgisi: paylaşım kartı önizlemesi ve dokuz kontrolden sekizi geçti',
         'alt.ghost': 'Güvenlik seviyesi Daha güvenli seçili, hayalet modu listesi açık Tor paneli',
         'ledger.title': 'İçinde olanlar, olmayanlar',
@@ -1497,7 +1543,7 @@
         'in.a': 'Tasarım ve geliştirici araçları',
         'in.a2': 'içinde',
         'in.b': 'Gizli pencere',
-        'in.c': 'Geliştirici araçları',
+        'in.c': 'Video ve kesit indirme',
         'in.d': 'Reklam ve izleyici engelleyici',
         'in.d2': 'varsayılan açık',
         'in.e': 'VPN ve Tor penceresi',
